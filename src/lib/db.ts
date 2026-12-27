@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import { PrismaClient } from '@prisma/client';
@@ -93,10 +94,20 @@ async function initializeEmbeddedPglite(): Promise<PGlite> {
   const useMemory = process.env.EMBEDDED_PG_MEMORY === 'true';
   let dataDir = 'memory://';
   if (!useMemory) {
-    const configuredDir = process.env.EMBEDDED_PG_DATA_DIR || './storage/pgdata';
-    const resolvedDir = path.resolve(process.cwd(), configuredDir);
-    fs.mkdirSync(resolvedDir, { recursive: true });
-    dataDir = resolvedDir;
+    const isCloudServerless = Boolean(
+      process.env.WEBSITE_SITE_NAME ||
+        process.env.FUNCTIONS_WORKER_RUNTIME ||
+        process.env.VERCEL
+    );
+    const configuredDir = isCloudServerless
+      ? path.join(os.tmpdir(), 'careermatch-pgdata')
+      : path.resolve(process.cwd(), process.env.EMBEDDED_PG_DATA_DIR || './storage/pgdata');
+    try {
+      fs.mkdirSync(configuredDir, { recursive: true });
+      dataDir = configuredDir;
+    } catch {
+      dataDir = 'memory://';
+    }
   }
 
   const pglite = new PGlite(dataDir);
@@ -149,12 +160,17 @@ async function ensureDefaultTemplates(prisma: PrismaClient) {
 }
 
 async function createPrismaClient(): Promise<PrismaClient> {
-  const isVercelWithExternalDb =
-    Boolean(process.env.VERCEL) &&
-    Boolean(process.env.DATABASE_URL) &&
-    process.env.USE_EMBEDDED_PG !== 'true';
+  const dbUrl = (process.env.DATABASE_URL || '').trim();
+  const hasRemotePostgresUrl =
+    Boolean(dbUrl) &&
+    !dbUrl.includes('localhost:5432') &&
+    !dbUrl.includes('127.0.0.1:5432');
   const useEmbedded =
-    !isVercelWithExternalDb && process.env.USE_EMBEDDED_PG !== 'false';
+    process.env.USE_EMBEDDED_PG === 'true' && !hasRemotePostgresUrl
+      ? true
+      : process.env.USE_EMBEDDED_PG === 'false' || hasRemotePostgresUrl
+      ? false
+      : true;
 
   let pool: pg.Pool;
   if (useEmbedded) {

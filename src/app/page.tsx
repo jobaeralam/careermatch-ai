@@ -6,16 +6,24 @@ import { safeJsonParse } from '@/lib/utils';
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
-  const auth = await getCurrentAuth();
-  const prisma = await getDb();
-  const setting = await prisma.systemSetting.findUnique({
-    where: { key: 'verified_reviews' },
-  });
-  const verifiedFeedback = safeJsonParse<GenuineFeedbackItem[]>(setting?.valueJson, []);
+  let isAuthenticated = false;
+  let verifiedFeedback: GenuineFeedbackItem[] = [];
+
+  try {
+    const auth = await getCurrentAuth();
+    isAuthenticated = Boolean(auth);
+    const prisma = await getDb();
+    const setting = await prisma.systemSetting.findUnique({
+      where: { key: 'verified_reviews' },
+    });
+    verifiedFeedback = safeJsonParse<GenuineFeedbackItem[]>(setting?.valueJson, []);
+  } catch (err) {
+    console.error('HomePage DB connection warning:', err);
+  }
 
   return (
     <LandingPage
-      isAuthenticated={Boolean(auth)}
+      isAuthenticated={isAuthenticated}
       verifiedFeedback={verifiedFeedback}
     />
   );

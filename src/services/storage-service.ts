@@ -8,7 +8,12 @@ export function getPrivateStorageRoot(): string {
   if (process.env.PRIVATE_STORAGE_DIR) {
     return path.resolve(process.cwd(), process.env.PRIVATE_STORAGE_DIR);
   }
-  if (process.env.VERCEL) {
+  if (
+    process.env.VERCEL ||
+    process.env.WEBSITE_SITE_NAME ||
+    process.env.FUNCTIONS_WORKER_RUNTIME ||
+    process.env.NODE_ENV === 'production'
+  ) {
     return path.join(os.tmpdir(), 'careermatch-private');
   }
   return path.resolve(process.cwd(), './storage/private');
