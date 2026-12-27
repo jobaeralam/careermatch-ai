@@ -1,7 +1,18 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { getDb } from '@/lib/db';
+
+export function getPrivateStorageRoot(): string {
+  if (process.env.PRIVATE_STORAGE_DIR) {
+    return path.resolve(process.cwd(), process.env.PRIVATE_STORAGE_DIR);
+  }
+  if (process.env.VERCEL) {
+    return path.join(os.tmpdir(), 'careermatch-private');
+  }
+  return path.resolve(process.cwd(), './storage/private');
+}
 
 export type SupportedExtension = 'pdf' | 'docx' | 'doc' | 'txt' | 'png' | 'jpg' | 'jpeg';
 
@@ -121,11 +132,7 @@ export async function savePrivateDocument(params: {
     throw new Error(validation.error || 'File validation failed');
   }
 
-  const baseDir = path.resolve(
-    process.cwd(),
-    process.env.PRIVATE_STORAGE_DIR || './storage/private',
-    params.userId
-  );
+  const baseDir = path.join(getPrivateStorageRoot(), params.userId);
   fs.mkdirSync(baseDir, { recursive: true });
 
   const safeBaseName = params.fileName
