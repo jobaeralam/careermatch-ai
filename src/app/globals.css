@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-page: #F8FAFC;
+    --bg-surface: #FFFFFF;
+    --bg-surface-alt: #F1F5F9;
+    --bg-elevated: #E2E8F0;
+    --bg-input: #FFFFFF;
+    --text-primary: #0F172A;
+    --text-secondary: #334155;
+    --text-muted: #64748B;
+    --border-subtle: rgba(15, 23, 42, 0.12);
+    --accent-sky: #0284C7;
+    --accent-blue: #2563EB;
+    --accent-emerald: #059669;
+  }
+
+  .dark {
+    --bg-page: #070D19;
+    --bg-surface: #0D1526;
+    --bg-surface-alt: #111C33;
+    --bg-elevated: #16233E;
+    --bg-input: #09101F;
+    --text-primary: #F8FAFC;
+    --text-secondary: #CBD5E1;
+    --text-muted: #94A3B8;
+    --border-subtle: rgba(148, 163, 184, 0.16);
+    --accent-sky: #38BDF8;
+    --accent-blue: #2563EB;
+    --accent-emerald: #10B981;
+  }
+
+  body {
+    background-color: var(--bg-page);
+    color: var(--text-primary);
+    @apply antialiased selection:bg-brand-600 selection:text-white transition-colors duration-200;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-resume-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+  }
+}

@@ -1,0 +1,179 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import pg from 'pg';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PGlite } from '@electric-sql/pglite';
+import { RESUME_TEMPLATES } from '@/lib/plans';
+
+class PGliteCompatibleClient {
+  private pglite: PGlite;
+
+  constructor(pglite: PGlite) {
+    this.pglite = pglite;
+  }
+
+  on() {
+    return this;
+  }
+
+  removeListener() {
+    return this;
+  }
+
+  release() {
+    // No-op for single embedded PGlite instance
+  }
+
+  async query(
+    queryTextOrConfig:
+      | string
+      | {
+          text: string;
+          values?: unknown[];
+          rowMode?: 'array' | 'object';
+        },
+    optionalValues?: unknown[]
+  ) {
+    const isString = typeof queryTextOrConfig === 'string';
+    const sql = isString ? queryTextOrConfig : queryTextOrConfig.text;
+    const rawValues = isString ? (optionalValues ?? []) : (queryTextOrConfig.values ?? optionalValues ?? []);
+    const rowMode = !isString && queryTextOrConfig.rowMode === 'array' ? 'array' : 'object';
+
+    const res = await this.pglite.query(sql, rawValues, { rowMode });
+    const rows =
+      rowMode === 'array'
+        ? (res.rows as unknown[][]).map((row) =>
+            row.map((cell) => (cell instanceof Date ? cell.toISOString() : cell))
+          )
+        : res.rows;
+
+    return {
+      rows,
+      fields: res.fields ?? [],
+      rowCount: res.affectedRows ?? rows.length,
+    };
+  }
+}
+
+class PGlitePool extends pg.Pool {
+  private compatClient: PGliteCompatibleClient;
+
+  constructor(pglite: PGlite) {
+    super({ max: 1 });
+    this.compatClient = new PGliteCompatibleClient(pglite);
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  override async connect(): Promise<any> {
+    return this.compatClient;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  override async query(queryTextOrConfig: any, values?: any): Promise<any> {
+    return this.compatClient.query(queryTextOrConfig, values);
+  }
+
+  override async end(): Promise<void> {
+    // Managed by singleton lifecycle
+  }
+}
+
+const globalForDb = globalThis as unknown as {
+  prismaPromise?: Promise<PrismaClient>;
+  prismaInstance?: PrismaClient;
+  pgliteInstance?: PGlite;
+};
+
+async function initializeEmbeddedPglite(): Promise<PGlite> {
+  if (globalForDb.pgliteInstance) {
+    return globalForDb.pgliteInstance;
+  }
+
+  const useMemory = process.env.EMBEDDED_PG_MEMORY === 'true';
+  let dataDir = 'memory://';
+  if (!useMemory) {
+    const configuredDir = process.env.EMBEDDED_PG_DATA_DIR || './storage/pgdata';
+    const resolvedDir = path.resolve(process.cwd(), configuredDir);
+    fs.mkdirSync(resolvedDir, { recursive: true });
+    dataDir = resolvedDir;
+  }
+
+  const pglite = new PGlite(dataDir);
+  await pglite.waitReady;
+
+  const checkTable = await pglite.query<{ exists: boolean }>(
+    `SELECT EXISTS (
+      SELECT FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_name = 'User'
+    ) AS "exists";`
+  );
+
+  if (!checkTable.rows[0]?.exists) {
+    const migrationPath = path.resolve(
+      process.cwd(),
+      'prisma/migrations/0001_init/migration.sql'
+    );
+    const rawSql = fs.readFileSync(migrationPath, 'utf8').replace(/^\uFEFF/, '');
+    await pglite.exec(rawSql);
+  }
+
+  globalForDb.pgliteInstance = pglite;
+  return pglite;
+}
+
+async function ensureDefaultTemplates(prisma: PrismaClient) {
+  const count = await prisma.resumeTemplate.count();
+  if (count > 0) return;
+
+  for (let i = 0; i < RESUME_TEMPLATES.length; i++) {
+    const tpl = RESUME_TEMPLATES[i];
+    await prisma.resumeTemplate.upsert({
+      where: { slug: tpl.slug },
+      update: {},
+      create: {
+        slug: tpl.slug,
+        name: tpl.name,
+        description: tpl.description,
+        minTier: tpl.minTier,
+        isAtsSingleCol: true,
+        layoutConfigJson: JSON.stringify({
+          accentDefault: tpl.accentDefault,
+          bestFor: tpl.bestFor,
+        }),
+        isActive: true,
+        sortOrder: i,
+      },
+    });
+  }
+}
+
+async function createPrismaClient(): Promise<PrismaClient> {
+  const useEmbedded = process.env.USE_EMBEDDED_PG !== 'false';
+
+  let pool: pg.Pool;
+  if (useEmbedded) {
+    const pglite = await initializeEmbeddedPglite();
+    pool = new PGlitePool(pglite);
+  } else {
+    pool = new pg.Pool({
+      connectionString: process.env.DATABASE_URL,
+    });
+  }
+
+  const adapter = new PrismaPg(pool);
+  const prisma = new PrismaClient({ adapter });
+  await ensureDefaultTemplates(prisma);
+  globalForDb.prismaInstance = prisma;
+  return prisma;
+}
+
+export async function getDb(): Promise<PrismaClient> {
+  if (globalForDb.prismaInstance) {
+    return globalForDb.prismaInstance;
+  }
+  if (!globalForDb.prismaPromise) {
+    globalForDb.prismaPromise = createPrismaClient();
+  }
+  return globalForDb.prismaPromise;
+}

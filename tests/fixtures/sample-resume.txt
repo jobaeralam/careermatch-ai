@@ -1,0 +1,28 @@
+Nadia Chowdhury
+Data & Business Operations Analyst
+nadia.chowdhury@example.com | +880 1711-234567 | Dhaka, Bangladesh | linkedin.com/in/nadiachowdhury | github.com/nadiac-analytics
+
+PROFESSIONAL SUMMARY
+Analytical operations specialist with experience in SQL reporting, Python automation, and stakeholder dashboards.
+
+SKILLS
+SQL, Python, Excel, Tableau, Git, Agile, Stakeholder Management
+
+WORK EXPERIENCE
+Business Data Analyst | Apex FinTech Solutions | Jan 2022 - Present
+- Responsible for managing sales and customers.
+- Built weekly SQL and Tableau KPI reports for regional product managers.
+- Reduced manual reconciliation delays by 25% using Python scripts.
+
+Junior Operations Associate | Bengal Retail Group | Jun 2020 - Dec 2021
+- Worked on Excel reporting and spreadsheet management for inventory tracking.
+- Coordinated cross-functional vendor order updates.
+
+EDUCATION
+Bachelor of Science in Computer Science | BRAC University | 2020
+
+CERTIFICATIONS
+Google Data Analytics Certificate | Coursera | 2021
+
+LANGUAGES
+English, Bengali

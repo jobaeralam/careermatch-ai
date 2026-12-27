@@ -1,0 +1,16 @@
+Job Title: Senior Business Intelligence & Data Analyst
+Company: GlobalPay FinTech
+Location: Remote
+
+Responsibilities:
+- Design and maintain executive KPI dashboards in Tableau and Power BI.
+- Write optimized SQL and PostgreSQL queries for financial payment reporting.
+- Collaborate with cross-functional stakeholders to translate business questions into analytics deliverables.
+- Automate recurring reporting pipelines using Python.
+
+Requirements:
+- Minimum 3+ years of relevant experience in data analytics or business intelligence.
+- Bachelor's degree in Computer Science, Statistics, Engineering, or related field required.
+- Required technical proficiency in SQL, Python, Tableau, and Advanced Excel.
+- Must have PMP certification.
+- Preferred experience with dbt, Snowflake, and Docker.

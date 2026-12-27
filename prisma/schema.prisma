@@ -1,0 +1,490 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  String    @id @default(cuid())
+  email               String    @unique
+  passwordHash        String?
+  name                String
+  role                String    @default("USER") // USER | ADMIN
+  googleId            String?   @unique
+  emailVerifiedAt     DateTime?
+  aiConsentAcceptedAt DateTime?
+  retentionDays       Int       @default(365)
+  isSuspended         Boolean   @default(false)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  profile            UserProfile?
+  sessions           Session[]
+  authTokens         AuthToken[]
+  documentFiles      DocumentFile[]
+  resumes            Resume[]
+  jobDescriptions    JobDescription[]
+  analyses           ResumeAnalysis[]
+  coverLetters       CoverLetter[]
+  interviewQuestions InterviewQuestion[]
+  applications       JobApplication[]
+  subscription       Subscription?
+  usageRecords       UsageRecord[]
+  aiRequests         AIRequest[]
+  auditLogs          AuditLog[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model UserProfile {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  headline          String?
+  phone             String?
+  location          String?
+  linkedinUrl       String?
+  portfolioUrl      String?
+  websiteUrl        String?
+  targetRole        String?
+  targetIndustry    String?
+  preferredCurrency String   @default("USD") // USD | BDT
+  themePreference   String   @default("system") // light | dark | system
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  ipAddress String?
+  userAgent String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuthToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  type      String    // EMAIL_VERIFY | PASSWORD_RESET
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+model DocumentFile {
+  id           String    @id @default(cuid())
+  userId       String
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  sha256Hash   String
+  storagePath  String
+  ocrUsed      Boolean   @default(false)
+  scanStatus   String    @default("CLEAN") // CLEAN | FLAGGED
+  expiresAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resumes         Resume[]
+  jobDescriptions JobDescription[]
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Resume {
+  id               String   @id @default(cuid())
+  userId           String
+  documentFileId   String?
+  sourceResumeId   String?
+  title            String
+  isOriginal       Boolean  @default(true)
+  rawText          String
+  parsedDataJson   String   // Canonical JSON of Personal + Professional extracted info
+  verifiedDataJson String   // User-reviewed/corrected facts (never mutates original rawText)
+  parseConfidence  Float    @default(0.9)
+  isArchived       Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documentFile       DocumentFile?       @relation(fields: [documentFileId], references: [id], onDelete: SetNull)
+  sourceResume       Resume?             @relation("DerivedResumes", fields: [sourceResumeId], references: [id], onDelete: SetNull)
+  derivedResumes     Resume[]            @relation("DerivedResumes")
+  versions           ResumeVersion[]
+  analyses           ResumeAnalysis[]
+  coverLetters       CoverLetter[]
+  interviewQuestions InterviewQuestion[]
+  applications       JobApplication[]
+
+  @@index([userId, createdAt])
+  @@index([sourceResumeId])
+}
+
+model ResumeVersion {
+  id                  String   @id @default(cuid())
+  resumeId            String
+  versionNumber       Int
+  label               String
+  templateSlug        String   @default("ats-professional")
+  styleConfigJson     String   // Font, fontSize, accentColor, lineSpacing, pageSize (A4 | LETTER)
+  contentSnapshotJson String   // Full structured sections snapshot
+  changeDiffJson      String?  // Traceable evidence diff vs original
+  shareToken          String?  @unique
+  isShareActive       Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  resume       Resume           @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  sections     ResumeSection[]
+  analyses     ResumeAnalysis[]
+  applications JobApplication[]
+
+  @@unique([resumeId, versionNumber])
+  @@index([resumeId])
+}
+
+model ResumeSection {
+  id              String   @id @default(cuid())
+  resumeVersionId String
+  sectionType     String   // CONTACT | HEADLINE | SUMMARY | COMPETENCIES | TECHNICAL_SKILLS | EXPERIENCE | ACHIEVEMENTS | EDUCATION | CERTIFICATIONS | PROJECTS | LANGUAGES | ADDITIONAL
+  title           String
+  sortOrder       Int
+  isVisible       Boolean  @default(true)
+  contentJson     String
+  evidenceRefJson String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  resumeVersion ResumeVersion @relation(fields: [resumeVersionId], references: [id], onDelete: Cascade)
+
+  @@index([resumeVersionId, sortOrder])
+}
+
+model ResumeTemplate {
+  id               String   @id @default(cuid())
+  slug             String   @unique
+  name             String
+  description      String
+  minTier          String   @default("FREE") // FREE | PRO | PREMIUM
+  isAtsSingleCol   Boolean  @default(true)
+  layoutConfigJson String
+  isActive         Boolean  @default(true)
+  sortOrder        Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model JobDescription {
+  id             String   @id @default(cuid())
+  userId         String
+  documentFileId String?
+  title          String
+  company        String?
+  location       String?
+  employmentType String?
+  rawText        String
+  parsedDataJson String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documentFile       DocumentFile?       @relation(fields: [documentFileId], references: [id], onDelete: SetNull)
+  requirements       JobRequirement[]
+  analyses           ResumeAnalysis[]
+  coverLetters       CoverLetter[]
+  interviewQuestions InterviewQuestion[]
+  applications       JobApplication[]
+
+  @@index([userId, createdAt])
+}
+
+model JobRequirement {
+  id               String   @id @default(cuid())
+  jobDescriptionId String
+  category         String   // MANDATORY | PREFERRED | TECHNICAL | EXPERIENCE | EDUCATION | CERTIFICATION | SOFT_SKILL | INDUSTRY | TOOL
+  requirementType  String   // EXPLICIT_REQUIRED | PREFERRED | OPTIONAL | REPEATED_EMPHASIZED | AMBIGUOUS
+  text             String
+  normalizedKey    String
+  importanceWeight Float    @default(5.0)
+  frequency        Int      @default(1)
+  minYears         Float?
+  createdAt        DateTime @default(now())
+
+  jobDescription JobDescription @relation(fields: [jobDescriptionId], references: [id], onDelete: Cascade)
+  jobMatches     JobMatch[]
+
+  @@index([jobDescriptionId, category])
+}
+
+model ResumeAnalysis {
+  id                      String   @id @default(cuid())
+  userId                  String
+  resumeId                String
+  resumeVersionId         String?
+  jobDescriptionId        String
+  parentAnalysisId        String?
+  status                  String   @default("COMPLETED") // PENDING | PROCESSING | COMPLETED | FAILED
+  overallScore            Float
+  beforeScore             Float?
+  weightsConfigJson       String
+  technicalScore          Float
+  experienceScore         Float
+  educationScore          Float
+  certificationScore      Float
+  responsibilityScore     Float
+  keywordScore            Float
+  industryScore           Float
+  mandatoryMissingWarning Boolean  @default(false)
+  missingMandatoryJson    String?
+  experienceBreakdownJson String
+  educationBreakdownJson  String
+  summaryNotes            String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resume          Resume           @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  resumeVersion   ResumeVersion?   @relation(fields: [resumeVersionId], references: [id], onDelete: SetNull)
+  jobDescription  JobDescription   @relation(fields: [jobDescriptionId], references: [id], onDelete: Cascade)
+  jobMatches      JobMatch[]
+  keywordMatches  KeywordMatch[]
+  recommendations Recommendation[]
+
+  @@index([userId, createdAt])
+  @@index([resumeId, jobDescriptionId])
+}
+
+model JobMatch {
+  id                    String   @id @default(cuid())
+  analysisId            String
+  requirementId         String
+  matchStatus           String   // STRONG | PARTIAL | WEAK | MISSING
+  scoreRatio            Float    // 0.0 to 1.0
+  resumeEvidence        String?
+  explanation           String
+  transferableSkillNote String?
+  createdAt             DateTime @default(now())
+
+  analysis    ResumeAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  requirement JobRequirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId])
+}
+
+model Keyword {
+  id             String   @id @default(cuid())
+  normalizedText String   @unique
+  displayText    String
+  category       String   @default("TECHNICAL")
+  createdAt      DateTime @default(now())
+
+  keywordMatches KeywordMatch[]
+}
+
+model KeywordMatch {
+  id                   String   @id @default(cuid())
+  analysisId           String
+  keywordId            String
+  classification       String   // MATCHED | PARTIAL | MISSING | ADDITIONAL_RESUME
+  importance           String   // CRITICAL | HIGH | MEDIUM | LOW
+  jdContext            String?
+  resumeEvidence       String?
+  whyItMatters         String
+  hasSupportingExp     Boolean  @default(false)
+  honestRecommendation String
+  learningPath         String?
+  createdAt            DateTime @default(now())
+
+  analysis ResumeAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+  keyword  Keyword        @relation(fields: [keywordId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId, classification])
+}
+
+model Recommendation {
+  id                   String   @id @default(cuid())
+  analysisId           String
+  category             String   // STRUCTURE | SUMMARY | TECHNICAL_SKILLS | EXPERIENCE | ACHIEVEMENTS | KEYWORDS | EDUCATION | CERTIFICATIONS | FORMATTING | ATS_COMPATIBILITY
+  priority             String   // CRITICAL | HIGH | MEDIUM | OPTIONAL
+  isFactual            Boolean  @default(true) // true = factual grounded rewrite; false = optional candidate prompt
+  targetSection        String?
+  currentContent       String
+  problemIdentified    String
+  suggestedImprovement String
+  reason               String
+  expectedImpact       String
+  evidenceNeeded       String?
+  status               String   @default("PENDING") // PENDING | ACCEPTED | REJECTED | EDITED
+  userEditedContent    String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  analysis ResumeAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@index([analysisId, priority])
+}
+
+model CoverLetter {
+  id               String   @id @default(cuid())
+  userId           String
+  resumeId         String
+  jobDescriptionId String?
+  title            String
+  company          String
+  targetRole       String
+  variant          String   @default("PROFESSIONAL") // PROFESSIONAL | SHORT
+  content          String
+  evidenceUsedJson String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resume         Resume          @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  jobDescription JobDescription? @relation(fields: [jobDescriptionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+model InterviewQuestion {
+  id                 String   @id @default(cuid())
+  userId             String
+  resumeId           String
+  jobDescriptionId   String
+  category           String   // TECHNICAL | BEHAVIORAL | HR | EXPERIENCE_GAP | ASK_EMPLOYER
+  question           String
+  modelAnswerOutline String
+  evidenceUsed       String?
+  userPracticeAnswer String?
+  aiFeedback         String?
+  practiceScore      Int?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resume         Resume         @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  jobDescription JobDescription @relation(fields: [jobDescriptionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, jobDescriptionId])
+}
+
+model JobApplication {
+  id               String    @id @default(cuid())
+  userId           String
+  resumeId         String?
+  resumeVersionId  String?
+  jobDescriptionId String?
+  company          String
+  jobTitle         String
+  status           String    @default("INTERESTED") // INTERESTED | PREPARING | APPLIED | ASSESSMENT | INTERVIEW | OFFER | REJECTED | WITHDRAWN
+  matchScore       Float?
+  applicationDate  DateTime?
+  interviewDate    DateTime?
+  jobUrl           String?
+  notes            String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resume         Resume?         @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  resumeVersion  ResumeVersion?  @relation(fields: [resumeVersionId], references: [id], onDelete: SetNull)
+  jobDescription JobDescription? @relation(fields: [jobDescriptionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+}
+
+model Subscription {
+  id                 String    @id @default(cuid())
+  userId             String    @unique
+  planCode           String    @default("FREE") // FREE | PRO_MONTHLY | PRO_ANNUAL | PREMIUM_ANNUAL
+  tier               String    @default("FREE") // FREE | PRO | PREMIUM
+  status             String    @default("ACTIVE") // ACTIVE | PAST_DUE | CANCELED
+  provider           String    @default("SYSTEM") // SYSTEM | STRIPE | SSLCOMMERZ | BKASH
+  currency           String    @default("USD")
+  amountPaid         Float     @default(0)
+  externalCustomerId String?
+  externalSubId      String?
+  currentPeriodStart DateTime  @default(now())
+  currentPeriodEnd   DateTime?
+  cancelAtPeriodEnd  Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UsageRecord {
+  id         String   @id @default(cuid())
+  userId     String
+  action     String   // RESUME_UPLOAD | JD_ANALYSIS | AI_OPTIMIZE | PDF_EXPORT | DOCX_EXPORT | COVER_LETTER | INTERVIEW_PREP
+  resourceId String?
+  periodKey  String   // YYYY-MM
+  metadata   String?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, action, periodKey])
+}
+
+model AIRequest {
+  id               String   @id @default(cuid())
+  userId           String?
+  serviceName      String
+  provider         String
+  model            String
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  estimatedCostUsd Float    @default(0)
+  latencyMs        Int      @default(0)
+  status           String   @default("SUCCESS") // SUCCESS | FALLBACK | ERROR
+  errorMessage     String?
+  createdAt        DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([serviceName, status])
+}
+
+model SystemSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  valueJson   String
+  description String?
+  updatedBy   String?
+  updatedAt   DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  targetType String
+  targetId   String?
+  metadata   String?  // Privacy-safe metadata only (never personal resume text)
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([action])
+}
