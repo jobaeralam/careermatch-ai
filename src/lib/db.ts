@@ -149,7 +149,12 @@ async function ensureDefaultTemplates(prisma: PrismaClient) {
 }
 
 async function createPrismaClient(): Promise<PrismaClient> {
-  const useEmbedded = process.env.USE_EMBEDDED_PG !== 'false';
+  const isVercelWithExternalDb =
+    Boolean(process.env.VERCEL) &&
+    Boolean(process.env.DATABASE_URL) &&
+    process.env.USE_EMBEDDED_PG !== 'true';
+  const useEmbedded =
+    !isVercelWithExternalDb && process.env.USE_EMBEDDED_PG !== 'false';
 
   let pool: pg.Pool;
   if (useEmbedded) {
