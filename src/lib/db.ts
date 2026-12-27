@@ -4,7 +4,7 @@ import path from 'node:path';
 import pg from 'pg';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PGlite } from '@electric-sql/pglite';
+import type { PGlite } from '@electric-sql/pglite';
 import { RESUME_TEMPLATES } from '@/lib/plans';
 
 class PGliteCompatibleClient {
@@ -38,7 +38,9 @@ class PGliteCompatibleClient {
   ) {
     const isString = typeof queryTextOrConfig === 'string';
     const sql = isString ? queryTextOrConfig : queryTextOrConfig.text;
-    const rawValues = isString ? (optionalValues ?? []) : (queryTextOrConfig.values ?? optionalValues ?? []);
+    const rawValues = isString
+      ? (optionalValues ?? [])
+      : (queryTextOrConfig.values ?? optionalValues ?? []);
     const rowMode = !isString && queryTextOrConfig.rowMode === 'array' ? 'array' : 'object';
 
     const res = await this.pglite.query(sql, rawValues, { rowMode });
@@ -91,6 +93,8 @@ async function initializeEmbeddedPglite(): Promise<PGlite> {
     return globalForDb.pgliteInstance;
   }
 
+  const { PGlite: PGliteClass } = await import('@electric-sql/pglite');
+
   const useMemory = process.env.EMBEDDED_PG_MEMORY === 'true';
   let dataDir = 'memory://';
   if (!useMemory) {
@@ -110,7 +114,7 @@ async function initializeEmbeddedPglite(): Promise<PGlite> {
     }
   }
 
-  const pglite = new PGlite(dataDir);
+  const pglite = new PGliteClass(dataDir);
   await pglite.waitReady;
 
   const checkTable = await pglite.query<{ exists: boolean }>(
@@ -159,26 +163,34 @@ async function ensureDefaultTemplates(prisma: PrismaClient) {
   }
 }
 
-async function createPrismaClient(): Promise<PrismaClient> {
+export function isUsingExternalPostgres(): boolean {
   const dbUrl = (process.env.DATABASE_URL || '').trim();
   const hasRemotePostgresUrl =
     Boolean(dbUrl) &&
     !dbUrl.includes('localhost:5432') &&
     !dbUrl.includes('127.0.0.1:5432');
-  const useEmbedded =
-    process.env.USE_EMBEDDED_PG === 'true' && !hasRemotePostgresUrl
-      ? true
-      : process.env.USE_EMBEDDED_PG === 'false' || hasRemotePostgresUrl
-      ? false
-      : true;
+
+  if (process.env.USE_EMBEDDED_PG === 'true' && !hasRemotePostgresUrl) {
+    return false;
+  }
+  return process.env.USE_EMBEDDED_PG === 'false' || hasRemotePostgresUrl;
+}
+
+async function createPrismaClient(): Promise<PrismaClient> {
+  const useExternal = isUsingExternalPostgres();
 
   let pool: pg.Pool;
-  if (useEmbedded) {
+  if (!useExternal) {
     const pglite = await initializeEmbeddedPglite();
     pool = new PGlitePool(pglite);
   } else {
+    const cleanConnectionString = (process.env.DATABASE_URL || '')
+      .trim()
+      .replace(/&?channel_binding=require/g, '');
     pool = new pg.Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: cleanConnectionString,
+      ssl: cleanConnectionString.includes('sslmode=') ? { rejectUnauthorized: false } : undefined,
+      max: 5,
     });
   }
 
@@ -194,7 +206,11 @@ export async function getDb(): Promise<PrismaClient> {
     return globalForDb.prismaInstance;
   }
   if (!globalForDb.prismaPromise) {
-    globalForDb.prismaPromise = createPrismaClient();
+    globalForDb.prismaPromise = createPrismaClient().catch((err) => {
+      // Clear failed promise so subsequent requests after env-var updates can retry cleanly
+      globalForDb.prismaPromise = undefined;
+      throw err;
+    });
   }
   return globalForDb.prismaPromise;
 }
