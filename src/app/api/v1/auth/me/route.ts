@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getDb } from '@/lib/db';
 import { clearUserSession, getCurrentAuth } from '@/lib/auth';
+import { getPrivateStorageRoot } from '@/services/storage-service';
 
 export async function GET() {
   const auth = await getCurrentAuth();
@@ -140,11 +141,7 @@ export async function DELETE() {
   const prisma = await getDb();
 
   // Remove private vault directory for user
-  const baseStorage = path.resolve(
-    process.cwd(),
-    process.env.PRIVATE_STORAGE_DIR || './storage/private',
-    auth.user.id
-  );
+  const baseStorage = path.join(getPrivateStorageRoot(), auth.user.id);
   if (fs.existsSync(baseStorage)) {
     fs.rmSync(baseStorage, { recursive: true, force: true });
   }
