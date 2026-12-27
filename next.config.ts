@@ -11,14 +11,8 @@ const nextConfig: NextConfig = {
     'unpdf',
   ],
   outputFileTracingIncludes: {
-    '/api/**/*': [
-      './node_modules/.prisma/client/**/*',
-      './node_modules/@prisma/client/**/*',
-    ],
-    '/**/*': [
-      './node_modules/.prisma/client/**/*',
-      './node_modules/@prisma/client/**/*',
-    ],
+    '/api/**/*': ['./src/generated/prisma/**/*'],
+    '/**/*': ['./src/generated/prisma/**/*'],
   },
   experimental: {
     serverActions: {
