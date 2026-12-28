@@ -13,8 +13,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     '/api/**/*': [
       './src/generated/prisma/*.js',
-      './src/generated/prisma/*.node',
-      './src/generated/prisma/schema.prisma',
+      './src/generated/prisma/*.wasm',
+      './src/generated/prisma/runtime/client.js',
     ],
   },
   experimental: {
