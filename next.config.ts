@@ -15,6 +15,7 @@ const nextConfig: NextConfig = {
       './src/generated/prisma/*.js',
       './src/generated/prisma/*.wasm',
       './src/generated/prisma/runtime/client.js',
+      './prisma/migrations/0001_init/migration.sql',
     ],
   },
   experimental: {

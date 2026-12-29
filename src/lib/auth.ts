@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { cookies } from 'next/headers';
 import { SignJWT, jwtVerify } from 'jose';
 import bcrypt from 'bcryptjs';
-import { getDb } from '@/lib/db';
+import { getDb, isUsingExternalPostgres } from '@/lib/db';
 import { getPlanByCode, type PlanDefinition } from '@/lib/plans';
 
 export const SESSION_COOKIE_NAME = 'cm_session';
@@ -30,6 +30,18 @@ export async function createUserSession(
   meta?: { ipAddress?: string; userAgent?: string }
 ): Promise<string> {
   const prisma = await getDb();
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      email: true,
+      name: true,
+      role: true,
+      emailVerifiedAt: true,
+      aiConsentAcceptedAt: true,
+      retentionDays: true,
+    },
+  });
+
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = sha256Hex(rawToken);
   const ttlDays = Number(process.env.SESSION_TTL_DAYS || '14');
@@ -45,7 +57,14 @@ export async function createUserSession(
     },
   });
 
-  const jwt = await new SignJWT({ sid: session.id, raw: rawToken, uid: userId })
+  const jwt = await new SignJWT({
+    sid: session.id,
+    raw: rawToken,
+    uid: userId,
+    email: user?.email,
+    name: user?.name,
+    role: user?.role || 'USER',
+  })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(`${ttlDays}d`)
@@ -108,7 +127,7 @@ export async function getCurrentAuth(): Promise<AuthenticatedContext | null> {
     }
 
     const prisma = await getDb();
-    const session = await prisma.session.findUnique({
+    let session = await prisma.session.findUnique({
       where: { tokenHash: sha256Hex(payload.raw) },
       include: {
         user: {
@@ -118,6 +137,63 @@ export async function getCurrentAuth(): Promise<AuthenticatedContext | null> {
         },
       },
     });
+
+    // Seamless serverless cold-start rehydration when running on ephemeral embedded PGlite without external DATABASE_URL
+    if (
+      !session &&
+      !isUsingExternalPostgres() &&
+      typeof payload.email === 'string' &&
+      payload.email.includes('@')
+    ) {
+      const email = payload.email.toLowerCase();
+      const name =
+        typeof payload.name === 'string' && payload.name.trim()
+          ? payload.name.trim()
+          : email.split('@')[0];
+      const role = payload.role === 'ADMIN' ? 'ADMIN' : 'USER';
+
+      let user = await prisma.user.findUnique({ where: { email } });
+      if (!user) {
+        user = await prisma.user.create({
+          data: {
+            id: payload.uid,
+            email,
+            name,
+            role,
+            aiConsentAcceptedAt: new Date(),
+            profile: { create: { preferredCurrency: 'USD' } },
+            subscription: {
+              create: {
+                planCode: 'FREE',
+                tier: 'FREE',
+                status: 'ACTIVE',
+                provider: 'SYSTEM',
+              },
+            },
+          },
+        });
+      }
+
+      const expMs =
+        typeof payload.exp === 'number'
+          ? payload.exp * 1000
+          : Date.now() + 14 * 24 * 60 * 60 * 1000;
+
+      session = await prisma.session.create({
+        data: {
+          userId: user.id,
+          tokenHash: sha256Hex(payload.raw),
+          expiresAt: new Date(expMs),
+        },
+        include: {
+          user: {
+            include: {
+              subscription: true,
+            },
+          },
+        },
+      });
+    }
 
     if (!session || session.expiresAt.getTime() < Date.now()) {
       return null;

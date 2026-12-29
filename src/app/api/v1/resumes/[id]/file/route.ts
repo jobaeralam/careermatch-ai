@@ -23,18 +23,27 @@ export async function GET(
     return NextResponse.json({ error: 'Original file not found' }, { status: 404 });
   }
 
-  if (!fs.existsSync(resume.documentFile.storagePath)) {
-    return NextResponse.json({ error: 'Stored file expired or removed' }, { status: 404 });
+  if (fs.existsSync(resume.documentFile.storagePath)) {
+    const fileBuffer = fs.readFileSync(resume.documentFile.storagePath);
+    return new NextResponse(fileBuffer, {
+      status: 200,
+      headers: {
+        'Content-Type': resume.documentFile.mimeType || 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${encodeURIComponent(
+          resume.documentFile.originalName
+        )}"`,
+        'Cache-Control': 'private, no-store',
+      },
+    });
   }
 
-  const fileBuffer = fs.readFileSync(resume.documentFile.storagePath);
-  return new NextResponse(fileBuffer, {
+  // Serverless fallback: when ephemeral /tmp container recycled, serve preserved rawText source-of-truth from PostgreSQL
+  const fallbackName = resume.documentFile.originalName.replace(/\.[^.]+$/, '') + '_extracted.txt';
+  return new NextResponse(resume.rawText, {
     status: 200,
     headers: {
-      'Content-Type': resume.documentFile.mimeType || 'application/octet-stream',
-      'Content-Disposition': `attachment; filename="${encodeURIComponent(
-        resume.documentFile.originalName
-      )}"`,
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${encodeURIComponent(fallbackName)}"`,
       'Cache-Control': 'private, no-store',
     },
   });

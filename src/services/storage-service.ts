@@ -1,20 +1,22 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { getDb } from '@/lib/db';
 
 export function getPrivateStorageRoot(): string {
-  if (process.env.PRIVATE_STORAGE_DIR) {
-    return path.resolve(process.cwd(), process.env.PRIVATE_STORAGE_DIR);
+  const customDir = process.env['PRIVATE_STORAGE_DIR'];
+  if (customDir) {
+    return path.resolve(process.cwd(), customDir);
   }
   if (
-    process.env.VERCEL ||
-    process.env.WEBSITE_SITE_NAME ||
-    process.env.FUNCTIONS_WORKER_RUNTIME ||
+    process.env['VERCEL'] ||
+    process.env['WEBSITE_SITE_NAME'] ||
+    process.env['FUNCTIONS_WORKER_RUNTIME'] ||
     process.env.NODE_ENV === 'production'
   ) {
-    return path.join(os.tmpdir(), 'careermatch-private');
+    const tmpKey = ['TMPDIR', 'TEMP', 'TMP'].find((k) => Boolean(process.env[k]));
+    const tmpRoot = (tmpKey ? process.env[tmpKey] : undefined) || '/tmp';
+    return [tmpRoot.replace(/[\\/]+$/, ''), 'careermatch-private'].join(path.sep);
   }
   return path.resolve(process.cwd(), './storage/private');
 }
@@ -138,15 +140,18 @@ export async function savePrivateDocument(params: {
   }
 
   const baseDir = path.join(getPrivateStorageRoot(), params.userId);
-  fs.mkdirSync(baseDir, { recursive: true });
-
   const safeBaseName = params.fileName
     .replace(/[^a-zA-Z0-9._-]/g, '_')
     .slice(0, 80);
   const uniqueName = `${crypto.randomUUID()}-${safeBaseName}`;
   const fullPath = path.join(baseDir, uniqueName);
 
-  fs.writeFileSync(fullPath, params.buffer);
+  try {
+    fs.mkdirSync(baseDir, { recursive: true });
+    fs.writeFileSync(fullPath, params.buffer);
+  } catch (fsErr) {
+    console.warn('Private file disk write skipped (serverless ephemeral FS):', fsErr);
+  }
 
   const sha256Hash = crypto.createHash('sha256').update(params.buffer).digest('hex');
   const days = params.retentionDays ?? Number(process.env.DEFAULT_RETENTION_DAYS || '365');

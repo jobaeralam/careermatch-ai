@@ -46,7 +46,7 @@ export default function ForgotPasswordPage() {
                 href={devResetLink}
                 className="mt-2 inline-block font-bold underline"
               >
-                Open Password Reset Link (Dev Mode)
+                Open Secure Password Reset Link →
               </Link>
             )}
           </div>

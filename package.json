@@ -5,8 +5,8 @@
   "description": "CareerMatch AI — AI-Powered Resume Builder, ATS Analyzer & Job Matching Platform",
   "scripts": {
     "dev": "next dev --port 3000",
-    "build": "prisma generate && next build",
-    "vercel-build": "prisma generate && prisma migrate deploy && next build",
+    "build": "node scripts/build-app.mjs",
+    "vercel-build": "node scripts/build-app.mjs --migrate",
     "start": "next start --port 3000",
     "lint": "next lint",
     "db:generate": "prisma generate",

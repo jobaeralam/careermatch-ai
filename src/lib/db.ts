@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import { PrismaClient } from '@/generated/prisma';
@@ -95,7 +94,7 @@ const globalForDb = globalThis as unknown as {
  */
 export function extractCleanPostgresUrl(rawInput?: string | null): string {
   const raw = (rawInput || '').trim();
-  if (!raw || raw.includes('PASTE_YOUR_NEON')) {
+  if (!raw || raw.includes('PASTE_YOUR_NEON') || raw.includes('build_placeholder')) {
     return '';
   }
   const match = raw.match(/postgres(?:ql)?:\/\/[^\s'"]+/i);
@@ -112,17 +111,21 @@ async function initializeEmbeddedPglite(): Promise<PGlite> {
 
   const { PGlite: PGliteClass } = await import('@electric-sql/pglite');
 
-  const useMemory = process.env.EMBEDDED_PG_MEMORY === 'true';
+  const isCloudServerless = Boolean(
+    process.env.WEBSITE_SITE_NAME ||
+      process.env.FUNCTIONS_WORKER_RUNTIME ||
+      process.env.VERCEL
+  );
+
+  // On serverless clouds (Vercel / Azure Functions), always use memory:// for embedded PGlite
+  // to avoid multi-worker filesystem lock collisions on /tmp across concurrent requests.
+  const useMemory = process.env.EMBEDDED_PG_MEMORY === 'true' || isCloudServerless;
   let dataDir = 'memory://';
   if (!useMemory) {
-    const isCloudServerless = Boolean(
-      process.env.WEBSITE_SITE_NAME ||
-        process.env.FUNCTIONS_WORKER_RUNTIME ||
-        process.env.VERCEL
+    const configuredDir = path.resolve(
+      process.cwd(),
+      process.env.EMBEDDED_PG_DATA_DIR || './storage/pgdata'
     );
-    const configuredDir = isCloudServerless
-      ? path.join(os.tmpdir(), 'careermatch-pgdata')
-      : path.resolve(process.cwd(), process.env.EMBEDDED_PG_DATA_DIR || './storage/pgdata');
     try {
       fs.mkdirSync(configuredDir, { recursive: true });
       dataDir = configuredDir;
@@ -202,30 +205,34 @@ async function ensureDefaultAdminUser(prisma: PrismaClient) {
   if (existing) return;
 
   const adminPasswordHash = await bcrypt.hash('Admin@CareerMatch2026!', 10);
-  await prisma.user.create({
-    data: {
-      email: adminEmail,
-      name: 'Platform Administrator',
-      passwordHash: adminPasswordHash,
-      role: 'ADMIN',
-      emailVerifiedAt: new Date(),
-      aiConsentAcceptedAt: new Date(),
-      profile: {
-        create: {
-          headline: 'CareerMatch AI System Administrator',
-          preferredCurrency: 'USD',
+  await prisma.user
+    .upsert({
+      where: { email: adminEmail },
+      update: {},
+      create: {
+        email: adminEmail,
+        name: 'Platform Administrator',
+        passwordHash: adminPasswordHash,
+        role: 'ADMIN',
+        emailVerifiedAt: new Date(),
+        aiConsentAcceptedAt: new Date(),
+        profile: {
+          create: {
+            headline: 'CareerMatch AI System Administrator',
+            preferredCurrency: 'USD',
+          },
+        },
+        subscription: {
+          create: {
+            planCode: 'PREMIUM_ANNUAL',
+            tier: 'PREMIUM',
+            status: 'ACTIVE',
+            provider: 'SYSTEM',
+          },
         },
       },
-      subscription: {
-        create: {
-          planCode: 'PREMIUM_ANNUAL',
-          tier: 'PREMIUM',
-          status: 'ACTIVE',
-          provider: 'SYSTEM',
-        },
-      },
-    },
-  });
+    })
+    .catch(() => {});
 }
 
 async function createPrismaClient(): Promise<PrismaClient> {

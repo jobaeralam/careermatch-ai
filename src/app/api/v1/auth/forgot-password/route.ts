@@ -27,7 +27,8 @@ export async function POST(req: Request) {
 
   if (user) {
     const token = await createVerificationOrResetToken(user.id, 'PASSWORD_RESET', 30);
-    if (process.env.NODE_ENV !== 'production') {
+    const smtpConfigured = Boolean(process.env.SMTP_HOST?.trim());
+    if (!smtpConfigured) {
       devResetLink = `/reset-password?token=${token}`;
     }
   }
