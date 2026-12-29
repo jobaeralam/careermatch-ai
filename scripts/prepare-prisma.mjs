@@ -1,4 +1,6 @@
 import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const FALLBACK_BUILD_DB_URL =
   'postgresql://build_placeholder:build_placeholder@localhost:5432/careermatch_ai?schema=public';
@@ -20,9 +22,16 @@ const cleanDbUrl = extractCleanPostgresUrl(rawDbUrl);
 const isLocalDefault =
   cleanDbUrl.includes('localhost:5432') || cleanDbUrl.includes('127.0.0.1:5432');
 
+// Ensure Prisma CLI always sees a valid DATABASE_URL when loading prisma/schema.prisma
+// (even on Vercel / Azure CI when DATABASE_URL is not configured yet)
+const envPath = path.resolve(process.cwd(), '.env');
+if (!cleanDbUrl && !fs.existsSync(envPath)) {
+  fs.writeFileSync(envPath, `DATABASE_URL="${FALLBACK_BUILD_DB_URL}"\n`, 'utf8');
+  console.log('Created build-time .env placeholder for Prisma schema validation.');
+}
+
 const buildEnv = {
   ...process.env,
-  // Prisma 6 requires DATABASE_URL to be defined during `prisma generate` even when no DB connection is opened
   DATABASE_URL: cleanDbUrl || FALLBACK_BUILD_DB_URL,
 };
 
@@ -56,5 +65,3 @@ if (shouldMigrate) {
     'No external PostgreSQL DATABASE_URL detected during build — skipping `prisma migrate deploy` (embedded PGlite auto-migrates at runtime).'
   );
 }
-
-run('npx next build');
