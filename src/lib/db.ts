@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import { PrismaClient } from '@/generated/prisma';
+import bcrypt from 'bcryptjs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { PGlite } from '@electric-sql/pglite';
 import { RESUME_TEMPLATES } from '@/lib/plans';
@@ -193,6 +194,40 @@ export function isUsingExternalPostgres(): boolean {
   return process.env.USE_EMBEDDED_PG === 'false' || !isLocalDefault;
 }
 
+async function ensureDefaultAdminUser(prisma: PrismaClient) {
+  const adminEmail = (process.env.ADMIN_BOOTSTRAP_EMAIL || 'admin@careermatch.ai')
+    .trim()
+    .toLowerCase();
+  const existing = await prisma.user.findUnique({ where: { email: adminEmail } });
+  if (existing) return;
+
+  const adminPasswordHash = await bcrypt.hash('Admin@CareerMatch2026!', 10);
+  await prisma.user.create({
+    data: {
+      email: adminEmail,
+      name: 'Platform Administrator',
+      passwordHash: adminPasswordHash,
+      role: 'ADMIN',
+      emailVerifiedAt: new Date(),
+      aiConsentAcceptedAt: new Date(),
+      profile: {
+        create: {
+          headline: 'CareerMatch AI System Administrator',
+          preferredCurrency: 'USD',
+        },
+      },
+      subscription: {
+        create: {
+          planCode: 'PREMIUM_ANNUAL',
+          tier: 'PREMIUM',
+          status: 'ACTIVE',
+          provider: 'SYSTEM',
+        },
+      },
+    },
+  });
+}
+
 async function createPrismaClient(): Promise<PrismaClient> {
   const useExternal = isUsingExternalPostgres();
 
@@ -212,6 +247,7 @@ async function createPrismaClient(): Promise<PrismaClient> {
   const adapter = new PrismaPg(pool);
   const prisma = new PrismaClient({ adapter });
   await ensureDefaultTemplates(prisma);
+  await ensureDefaultAdminUser(prisma);
   globalForDb.prismaInstance = prisma;
   return prisma;
 }
