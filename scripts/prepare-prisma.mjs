@@ -22,16 +22,8 @@ const cleanDbUrl = extractCleanPostgresUrl(rawDbUrl);
 const isLocalDefault =
   cleanDbUrl.includes('localhost:5432') || cleanDbUrl.includes('127.0.0.1:5432');
 
-// Only create a temporary .env file when NOT on Vercel/Azure so runtime process.env.DATABASE_URL
-// is never shadowed by a baked-in build-time .env file!
-const isCloudBuild = Boolean(
-  process.env.VERCEL ||
-    process.env.GITHUB_ACTIONS ||
-    process.env.WEBSITE_SITE_NAME ||
-    process.env.FUNCTIONS_WORKER_RUNTIME
-);
 const envPath = path.resolve(process.cwd(), '.env');
-if (!isCloudBuild && !cleanDbUrl && !fs.existsSync(envPath)) {
+if (!cleanDbUrl && !fs.existsSync(envPath)) {
   fs.writeFileSync(envPath, `DATABASE_URL="${FALLBACK_BUILD_DB_URL}"\n`, 'utf8');
 }
 

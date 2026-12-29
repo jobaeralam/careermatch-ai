@@ -31,11 +31,18 @@ export async function POST(req: Request) {
       where: { email: parsed.data.email },
     });
 
-    const bootstrapAdminEmail = (process.env.ADMIN_BOOTSTRAP_EMAIL || 'admin@careermatch.ai')
+    const configuredAdminEmail = (process.env.ADMIN_BOOTSTRAP_EMAIL || '')
       .trim()
       .toLowerCase();
-    if (!user && parsed.data.email === bootstrapAdminEmail) {
-      user = await ensureDefaultAdminUser(prisma);
+    if (
+      !user &&
+      (parsed.data.email === 'admin@careermatch.ai' ||
+        (configuredAdminEmail && parsed.data.email === configuredAdminEmail))
+    ) {
+      await ensureDefaultAdminUser(prisma);
+      user = await prisma.user.findUnique({
+        where: { email: parsed.data.email },
+      });
     }
 
     if (!user || !user.passwordHash) {

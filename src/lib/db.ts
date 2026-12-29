@@ -198,42 +198,56 @@ export function isUsingExternalPostgres(): boolean {
 }
 
 export async function ensureDefaultAdminUser(prisma: PrismaClient) {
-  const adminEmail = (process.env.ADMIN_BOOTSTRAP_EMAIL || 'admin@careermatch.ai')
-    .trim()
-    .toLowerCase();
-  const existing = await prisma.user.findUnique({ where: { email: adminEmail } });
-  if (existing) return existing;
+  const configuredAdmin = (process.env.ADMIN_BOOTSTRAP_EMAIL || '').trim().toLowerCase();
+  const targetEmails = Array.from(
+    new Set(['admin@careermatch.ai', ...(configuredAdmin ? [configuredAdmin] : [])])
+  );
 
-  const adminPasswordHash = await bcrypt.hash('Admin@CareerMatch2026!', 10);
-  try {
-    return await prisma.user.create({
-      data: {
-        email: adminEmail,
-        name: 'Platform Administrator',
-        passwordHash: adminPasswordHash,
-        role: 'ADMIN',
-        emailVerifiedAt: new Date(),
-        aiConsentAcceptedAt: new Date(),
-        profile: {
-          create: {
-            headline: 'CareerMatch AI System Administrator',
-            preferredCurrency: 'USD',
+  let adminPasswordHash: string | null = null;
+  let primaryUser = null;
+
+  for (const email of targetEmails) {
+    let existing = await prisma.user.findUnique({ where: { email } });
+    if (!existing) {
+      if (!adminPasswordHash) {
+        adminPasswordHash = await bcrypt.hash('Admin@CareerMatch2026!', 10);
+      }
+      try {
+        existing = await prisma.user.create({
+          data: {
+            email,
+            name: 'Platform Administrator',
+            passwordHash: adminPasswordHash,
+            role: 'ADMIN',
+            emailVerifiedAt: new Date(),
+            aiConsentAcceptedAt: new Date(),
+            profile: {
+              create: {
+                headline: 'CareerMatch AI System Administrator',
+                preferredCurrency: 'USD',
+              },
+            },
+            subscription: {
+              create: {
+                planCode: 'FREE',
+                tier: 'FREE',
+                status: 'ACTIVE',
+                provider: 'SYSTEM',
+              },
+            },
           },
-        },
-        subscription: {
-          create: {
-            planCode: 'FREE',
-            tier: 'FREE',
-            status: 'ACTIVE',
-            provider: 'SYSTEM',
-          },
-        },
-      },
-    });
-  } catch (err) {
-    console.warn('Admin bootstrap warning:', err);
-    return prisma.user.findUnique({ where: { email: adminEmail } });
+        });
+      } catch (err) {
+        console.warn('Admin bootstrap warning:', err);
+        existing = await prisma.user.findUnique({ where: { email } });
+      }
+    }
+    if (email === 'admin@careermatch.ai' || !primaryUser) {
+      primaryUser = existing;
+    }
   }
+
+  return primaryUser;
 }
 
 async function createPrismaClient(): Promise<PrismaClient> {
