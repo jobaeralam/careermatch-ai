@@ -88,6 +88,22 @@ const globalForDb = globalThis as unknown as {
   pgliteInstance?: PGlite;
 };
 
+/**
+ * Extracts a clean postgresql:// URL even if the user pasted `psql 'postgresql://...'`
+ * or wrapped quotes around the string in Azure/Vercel Environment Variables.
+ */
+export function extractCleanPostgresUrl(rawInput?: string | null): string {
+  const raw = (rawInput || '').trim();
+  if (!raw || raw.includes('PASTE_YOUR_NEON')) {
+    return '';
+  }
+  const match = raw.match(/postgres(?:ql)?:\/\/[^\s'"]+/i);
+  if (!match) {
+    return '';
+  }
+  return match[0].replace(/&?channel_binding=require/g, '');
+}
+
 async function initializeEmbeddedPglite(): Promise<PGlite> {
   if (globalForDb.pgliteInstance) {
     return globalForDb.pgliteInstance;
@@ -164,16 +180,17 @@ async function ensureDefaultTemplates(prisma: PrismaClient) {
 }
 
 export function isUsingExternalPostgres(): boolean {
-  const dbUrl = (process.env.DATABASE_URL || '').trim();
-  const hasRemotePostgresUrl =
-    Boolean(dbUrl) &&
-    !dbUrl.includes('localhost:5432') &&
-    !dbUrl.includes('127.0.0.1:5432');
-
-  if (process.env.USE_EMBEDDED_PG === 'true' && !hasRemotePostgresUrl) {
+  const cleanUrl = extractCleanPostgresUrl(process.env.DATABASE_URL);
+  if (!cleanUrl) {
     return false;
   }
-  return process.env.USE_EMBEDDED_PG === 'false' || hasRemotePostgresUrl;
+  const isLocalDefault =
+    cleanUrl.includes('localhost:5432') || cleanUrl.includes('127.0.0.1:5432');
+
+  if (process.env.USE_EMBEDDED_PG === 'true' && isLocalDefault) {
+    return false;
+  }
+  return process.env.USE_EMBEDDED_PG === 'false' || !isLocalDefault;
 }
 
 async function createPrismaClient(): Promise<PrismaClient> {
@@ -184,9 +201,7 @@ async function createPrismaClient(): Promise<PrismaClient> {
     const pglite = await initializeEmbeddedPglite();
     pool = new PGlitePool(pglite);
   } else {
-    const cleanConnectionString = (process.env.DATABASE_URL || '')
-      .trim()
-      .replace(/&?channel_binding=require/g, '');
+    const cleanConnectionString = extractCleanPostgresUrl(process.env.DATABASE_URL);
     pool = new pg.Pool({
       connectionString: cleanConnectionString,
       ssl: cleanConnectionString.includes('sslmode=') ? { rejectUnauthorized: false } : undefined,
@@ -207,7 +222,6 @@ export async function getDb(): Promise<PrismaClient> {
   }
   if (!globalForDb.prismaPromise) {
     globalForDb.prismaPromise = createPrismaClient().catch((err) => {
-      // Clear failed promise so subsequent requests after env-var updates can retry cleanly
       globalForDb.prismaPromise = undefined;
       throw err;
     });

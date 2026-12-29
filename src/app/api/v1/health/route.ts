@@ -1,11 +1,22 @@
 import { NextResponse } from 'next/server';
-import { getDb, isUsingExternalPostgres } from '@/lib/db';
+import {
+  extractCleanPostgresUrl,
+  getDb,
+  isUsingExternalPostgres,
+} from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
+  const rawDbEnv = (process.env.DATABASE_URL || '').trim();
+  const cleanUrl = extractCleanPostgresUrl(rawDbEnv);
   const externalPg = isUsingExternalPostgres();
-  const hasDatabaseUrl = Boolean((process.env.DATABASE_URL || '').trim());
+  const googleOAuthConfigured = Boolean((process.env.GOOGLE_CLIENT_ID || '').trim());
+
+  const databaseUrlWarning =
+    rawDbEnv && !cleanUrl
+      ? 'DATABASE_URL is set in Azure but does not contain a valid postgresql:// URL (check for placeholder text like PASTE_YOUR_NEON_URL_HERE).'
+      : null;
 
   try {
     const prisma = await getDb();
@@ -13,7 +24,9 @@ export async function GET() {
     return NextResponse.json({
       ok: true,
       mode: externalPg ? 'external-postgresql' : 'embedded-pglite',
-      hasDatabaseUrl,
+      hasDatabaseUrl: Boolean(cleanUrl),
+      databaseUrlWarning,
+      googleOAuthConfigured,
       templateCount,
     });
   } catch (err) {
@@ -21,8 +34,10 @@ export async function GET() {
       {
         ok: false,
         mode: externalPg ? 'external-postgresql' : 'embedded-pglite',
-        hasDatabaseUrl,
-        error: err instanceof Error ? err.message.slice(0, 180) : 'Database error',
+        hasDatabaseUrl: Boolean(cleanUrl),
+        databaseUrlWarning,
+        googleOAuthConfigured,
+        error: err instanceof Error ? err.message.slice(0, 200) : 'Database error',
       },
       { status: 500 }
     );
