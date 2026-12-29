@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getDb } from '@/lib/db';
+import { ensureDefaultAdminUser, getDb } from '@/lib/db';
 import { createUserSession, verifyPassword } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rate-limit';
 
@@ -27,9 +27,16 @@ export async function POST(req: Request) {
     }
 
     const prisma = await getDb();
-    const user = await prisma.user.findUnique({
+    let user = await prisma.user.findUnique({
       where: { email: parsed.data.email },
     });
+
+    const bootstrapAdminEmail = (process.env.ADMIN_BOOTSTRAP_EMAIL || 'admin@careermatch.ai')
+      .trim()
+      .toLowerCase();
+    if (!user && parsed.data.email === bootstrapAdminEmail) {
+      user = await ensureDefaultAdminUser(prisma);
+    }
 
     if (!user || !user.passwordHash) {
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });

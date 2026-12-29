@@ -22,12 +22,17 @@ const cleanDbUrl = extractCleanPostgresUrl(rawDbUrl);
 const isLocalDefault =
   cleanDbUrl.includes('localhost:5432') || cleanDbUrl.includes('127.0.0.1:5432');
 
-// Ensure Prisma CLI always sees a valid DATABASE_URL when loading prisma/schema.prisma
-// (even on Vercel / Azure CI when DATABASE_URL is not configured yet)
+// Only create a temporary .env file when NOT on Vercel/Azure so runtime process.env.DATABASE_URL
+// is never shadowed by a baked-in build-time .env file!
+const isCloudBuild = Boolean(
+  process.env.VERCEL ||
+    process.env.GITHUB_ACTIONS ||
+    process.env.WEBSITE_SITE_NAME ||
+    process.env.FUNCTIONS_WORKER_RUNTIME
+);
 const envPath = path.resolve(process.cwd(), '.env');
-if (!cleanDbUrl && !fs.existsSync(envPath)) {
+if (!isCloudBuild && !cleanDbUrl && !fs.existsSync(envPath)) {
   fs.writeFileSync(envPath, `DATABASE_URL="${FALLBACK_BUILD_DB_URL}"\n`, 'utf8');
-  console.log('Created build-time .env placeholder for Prisma schema validation.');
 }
 
 const buildEnv = {
@@ -35,15 +40,20 @@ const buildEnv = {
   DATABASE_URL: cleanDbUrl || FALLBACK_BUILD_DB_URL,
 };
 
-function run(command) {
-  console.log(`\n> ${command}`);
-  execSync(command, {
+const prismaCliJs = path.resolve(process.cwd(), 'node_modules/prisma/build/index.js');
+
+function runPrisma(args) {
+  const cmd = fs.existsSync(prismaCliJs)
+    ? `"${process.execPath}" "${prismaCliJs}" ${args}`
+    : `npx prisma ${args}`;
+  console.log(`\n> prisma ${args}`);
+  execSync(cmd, {
     stdio: 'inherit',
     env: buildEnv,
   });
 }
 
-run('npx prisma generate');
+runPrisma('generate');
 
 const shouldMigrate =
   process.argv.includes('--migrate') &&
@@ -53,7 +63,7 @@ const shouldMigrate =
 
 if (shouldMigrate) {
   try {
-    run('npx prisma migrate deploy');
+    runPrisma('migrate deploy');
   } catch (err) {
     console.warn(
       'Warning: `prisma migrate deploy` skipped/failed during build; continuing with Next.js production build.',

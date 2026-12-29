@@ -197,19 +197,17 @@ export function isUsingExternalPostgres(): boolean {
   return process.env.USE_EMBEDDED_PG === 'false' || !isLocalDefault;
 }
 
-async function ensureDefaultAdminUser(prisma: PrismaClient) {
+export async function ensureDefaultAdminUser(prisma: PrismaClient) {
   const adminEmail = (process.env.ADMIN_BOOTSTRAP_EMAIL || 'admin@careermatch.ai')
     .trim()
     .toLowerCase();
   const existing = await prisma.user.findUnique({ where: { email: adminEmail } });
-  if (existing) return;
+  if (existing) return existing;
 
   const adminPasswordHash = await bcrypt.hash('Admin@CareerMatch2026!', 10);
-  await prisma.user
-    .upsert({
-      where: { email: adminEmail },
-      update: {},
-      create: {
+  try {
+    return await prisma.user.create({
+      data: {
         email: adminEmail,
         name: 'Platform Administrator',
         passwordHash: adminPasswordHash,
@@ -224,15 +222,18 @@ async function ensureDefaultAdminUser(prisma: PrismaClient) {
         },
         subscription: {
           create: {
-            planCode: 'PREMIUM_ANNUAL',
-            tier: 'PREMIUM',
+            planCode: 'FREE',
+            tier: 'FREE',
             status: 'ACTIVE',
             provider: 'SYSTEM',
           },
         },
       },
-    })
-    .catch(() => {});
+    });
+  } catch (err) {
+    console.warn('Admin bootstrap warning:', err);
+    return prisma.user.findUnique({ where: { email: adminEmail } });
+  }
 }
 
 async function createPrismaClient(): Promise<PrismaClient> {
