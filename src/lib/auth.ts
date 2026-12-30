@@ -238,6 +238,10 @@ export function emailOtpTokenHash(userId: string, sixDigitCode: string): string 
   return sha256Hex(`EMAIL_OTP:${userId}:${sixDigitCode.trim()}`);
 }
 
+export function passwordResetOtpTokenHash(userId: string, sixDigitCode: string): string {
+  return sha256Hex(`PASSWORD_RESET_OTP:${userId}:${sixDigitCode.trim()}`);
+}
+
 export async function createEmailVerificationOtp(
   userId: string,
   ttlMinutes = 15
@@ -261,6 +265,36 @@ export async function createEmailVerificationOtp(
       userId,
       tokenHash,
       type: 'EMAIL_VERIFY',
+      expiresAt,
+    },
+  });
+
+  return { code, expiresAt };
+}
+
+export async function createPasswordResetOtp(
+  userId: string,
+  ttlMinutes = 15
+): Promise<{ code: string; expiresAt: Date }> {
+  const prisma = await getDb();
+  // Invalidate any previous unused PASSWORD_RESET OTP codes for this user
+  await prisma.authToken.deleteMany({
+    where: {
+      userId,
+      type: 'PASSWORD_RESET',
+      usedAt: null,
+    },
+  });
+
+  const code = String(crypto.randomInt(100000, 1000000));
+  const tokenHash = passwordResetOtpTokenHash(userId, code);
+  const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000);
+
+  await prisma.authToken.create({
+    data: {
+      userId,
+      tokenHash,
+      type: 'PASSWORD_RESET',
       expiresAt,
     },
   });

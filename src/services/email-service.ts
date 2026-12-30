@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 
 export type EmailDeliveryMode = 'resend' | 'smtp' | 'unconfigured';
+export type OtpEmailPurpose = 'EMAIL_VERIFY' | 'PASSWORD_RESET';
 
 export interface OtpEmailResult {
   delivered: boolean;
@@ -18,31 +19,54 @@ export function isEmailDeliveryConfigured(): boolean {
   return hasResend || hasSmtp;
 }
 
-function buildVerificationEmailHtml(params: {
+function buildOtpEmailHtml(params: {
   recipientEmail: string;
   recipientName: string;
   code: string;
   ttlMinutes: number;
-}): { subject: string; text: string; html: string } {
+  purpose: OtpEmailPurpose;
+}): {
+  subject: string;
+  text: string;
+  html: string;
+  copyUrl: string;
+  verifyUrl: string;
+} {
   const safeName = (params.recipientName || 'Candidate').replace(/[<>&"]/g, '');
   const safeEmail = (params.recipientEmail || '').replace(/[<>&"]/g, '');
   const encodedEmail = encodeURIComponent(params.recipientEmail || '');
   const encodedCode = encodeURIComponent(params.code);
 
-  // Subject wording ("Your CareerMatch AI verification code") + plain 6-digit token in body
-  // triggers Gmail's native top "Code Requested -> [Copy code]" banner card automatically!
-  const subject = `Your CareerMatch AI verification code`;
+  const isReset = params.purpose === 'PASSWORD_RESET';
+  const targetRoute = isReset ? 'reset-password' : 'verify-email';
+  const copyUrl = `https://careermatch.jobaeralam.com/${targetRoute}?email=${encodedEmail}&code=${encodedCode}&copy=1`;
+  const verifyUrl = `https://careermatch.jobaeralam.com/${targetRoute}?email=${encodedEmail}&code=${encodedCode}`;
+
+  const subject = isReset
+    ? `Your CareerMatch AI password reset verification code`
+    : `Your CareerMatch AI verification code`;
+
+  const heading = isReset ? 'Password reset verification required' : 'Account verification required';
+  const introBody = isReset
+    ? `Hello <strong>${safeName}</strong>, a password reset was requested for your CareerMatch AI account (<span style="color:#2563eb;font-weight:600;">${safeEmail}</span>). Enter this 6-digit verification code on the password reset page to choose a new password:`
+    : `Hello <strong>${safeName}</strong>, a verification request was made for your CareerMatch AI account (<span style="color:#2563eb;font-weight:600;">${safeEmail}</span>). Enter this code on the verification page to continue:`;
+
+  const actionButtonLabel = isReset ? 'Reset Password &rarr;' : 'Verify Instantly &rarr;';
+  const reasonBody = isReset
+    ? `A "Forgot password?" request was submitted for your account on <a href="https://careermatch.jobaeralam.com" target="_blank" style="color:#2563eb;text-decoration:none;font-weight:600;">careermatch.jobaeralam.com</a>. If you did not request a password reset, your password remains unchanged and you can safely ignore this message.`
+    : `A sign-up or sign-in attempt on <a href="https://careermatch.jobaeralam.com" target="_blank" style="color:#2563eb;text-decoration:none;font-weight:600;">careermatch.jobaeralam.com</a> requires 6-digit email verification. If you did not request this code, you can safely ignore this message.`;
 
   const text = [
-    `Your CareerMatch AI verification code is ${params.code}`,
+    `${subject}: ${params.code}`,
     '',
     `Hello ${safeName},`,
-    `A verification request was made for your CareerMatch AI account (${params.recipientEmail}).`,
-    `Enter this 6-digit verification code on the challenge page to continue:`,
+    isReset
+      ? `Enter this 6-digit verification code to reset the password for your CareerMatch AI account (${params.recipientEmail}):`
+      : `Enter this 6-digit verification code to verify your CareerMatch AI account (${params.recipientEmail}):`,
     '',
     `${params.code}`,
     '',
-    `Copy or verify directly: https://careermatch.jobaeralam.com/verify-email?email=${encodedEmail}&code=${encodedCode}&copy=1`,
+    `Open directly: ${verifyUrl}`,
     '',
     `This code expires in ${params.ttlMinutes} minutes.`,
     `If you did not request this code, you can safely ignore this email.`,
@@ -55,11 +79,11 @@ function buildVerificationEmailHtml(params: {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <title>Your verification code</title>
+    <title>${subject}</title>
   </head>
   <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;-webkit-font-smoothing:antialiased;">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">
-      Your CareerMatch AI verification code is ${params.code}. Enter this code to continue.
+      ${subject} is ${params.code}. Enter this code to continue.
     </div>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f1f5f9;padding:36px 16px;">
       <tr>
@@ -81,16 +105,16 @@ function buildVerificationEmailHtml(params: {
             <tr>
               <td style="padding:16px 36px 28px 36px;">
                 <h1 style="margin:0 0 14px 0;font-size:22px;font-weight:800;line-height:1.3;color:#0f172a;">
-                  Account verification required
+                  ${heading}
                 </h1>
                 <p style="margin:0 0 24px 0;font-size:14px;line-height:1.6;color:#334155;">
-                  Hello <strong>${safeName}</strong>, a verification request was made for your CareerMatch AI account (<span style="color:#2563eb;font-weight:600;">${safeEmail}</span>). Enter this code on the verification page to continue:
+                  ${introBody}
                 </p>
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;margin:0 0 20px 0;">
                   <tr>
                     <td align="center" style="padding:22px 16px;">
                       <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.1em;color:#64748b;margin-bottom:8px;">
-                        Verification Code
+                        ${isReset ? 'Password Reset Code' : 'Verification Code'}
                       </div>
                       <div style="font-family:'Courier New',Consolas,'Liberation Mono',monospace;font-size:34px;font-weight:800;letter-spacing:6px;color:#070d19;-webkit-user-select:all;user-select:all;">
                         ${params.code}
@@ -104,11 +128,11 @@ function buildVerificationEmailHtml(params: {
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;">
                   <tr>
                     <td align="center">
-                      <a href="https://careermatch.jobaeralam.com/verify-email?email=${encodedEmail}&code=${encodedCode}&copy=1" target="_blank" style="display:inline-block;padding:11px 22px;margin:4px;border-radius:999px;background-color:#0369a1;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;">
+                      <a href="${copyUrl}" target="_blank" style="display:inline-block;padding:11px 22px;margin:4px;border-radius:999px;background-color:#0369a1;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;">
                         Copy code
                       </a>
-                      <a href="https://careermatch.jobaeralam.com/verify-email?email=${encodedEmail}&code=${encodedCode}" target="_blank" style="display:inline-block;padding:11px 22px;margin:4px;border-radius:999px;background:linear-gradient(90deg,#2563eb 0%,#0284c7 100%);background-color:#2563eb;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;">
-                        Verify Instantly &rarr;
+                      <a href="${verifyUrl}" target="_blank" style="display:inline-block;padding:11px 22px;margin:4px;border-radius:999px;background:linear-gradient(90deg,#2563eb 0%,#0284c7 100%);background-color:#2563eb;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;">
+                        ${actionButtonLabel}
                       </a>
                     </td>
                   </tr>
@@ -125,7 +149,7 @@ function buildVerificationEmailHtml(params: {
                   Why am I receiving this email?
                 </h2>
                 <p style="margin:0;font-size:12.5px;line-height:1.6;color:#475569;">
-                  A sign-up or sign-in attempt on <a href="https://careermatch.jobaeralam.com" target="_blank" style="color:#2563eb;text-decoration:none;font-weight:600;">careermatch.jobaeralam.com</a> requires 6-digit email verification. If you did not request this code, you can safely ignore this message.
+                  ${reasonBody}
                 </p>
               </td>
             </tr>
@@ -146,21 +170,23 @@ function buildVerificationEmailHtml(params: {
   </body>
 </html>`.trim();
 
-  return { subject, text, html };
+  return { subject, text, html, copyUrl, verifyUrl };
 }
 
-export async function sendEmailVerificationOtp(params: {
+async function deliverOtpEmail(params: {
   toEmail: string;
   recipientName: string;
   code: string;
   ttlMinutes?: number;
+  purpose: OtpEmailPurpose;
 }): Promise<OtpEmailResult> {
   const ttlMinutes = params.ttlMinutes ?? 15;
-  const { subject, text, html } = buildVerificationEmailHtml({
+  const { subject, text, html, copyUrl, verifyUrl } = buildOtpEmailHtml({
     recipientEmail: params.toEmail,
     recipientName: params.recipientName,
     code: params.code,
     ttlMinutes,
+    purpose: params.purpose,
   });
 
   const smtpUser = (process.env.SMTP_USER || '').trim();
@@ -168,16 +194,15 @@ export async function sendEmailVerificationOtp(params: {
     (process.env.EMAIL_FROM || process.env.SMTP_FROM || '').trim() ||
     (smtpUser ? `CareerMatch AI <${smtpUser}>` : 'CareerMatch AI <noreply@jobaeralam.com>');
 
-  // 1. Resend HTTP API (supports optional RESEND_TEMPLATE_ID or inline branded HTML)
+  // 1. Resend HTTP API
   const resendKey = (process.env.RESEND_API_KEY || '').trim();
-  const resendTemplateId = (process.env.RESEND_TEMPLATE_ID || '').trim();
+  const resendTemplateId =
+    params.purpose === 'PASSWORD_RESET'
+      ? (process.env.RESEND_RESET_TEMPLATE_ID || process.env.RESEND_TEMPLATE_ID || '').trim()
+      : (process.env.RESEND_TEMPLATE_ID || '').trim();
+
   if (resendKey) {
     try {
-      const encodedEmail = encodeURIComponent(params.toEmail || '');
-      const encodedCode = encodeURIComponent(params.code);
-      const copyUrl = `https://careermatch.jobaeralam.com/verify-email?email=${encodedEmail}&code=${encodedCode}&copy=1`;
-      const verifyUrl = `https://careermatch.jobaeralam.com/verify-email?email=${encodedEmail}&code=${encodedCode}`;
-
       const payload = resendTemplateId
         ? {
             from: fromAddress,
@@ -280,4 +305,28 @@ export async function sendEmailVerificationOtp(params: {
     error:
       'Email verification service is not configured yet on the server. Please configure SMTP (SMTP_HOST, SMTP_USER, SMTP_PASS) or RESEND_API_KEY in Azure Environment variables.',
   };
+}
+
+export async function sendEmailVerificationOtp(params: {
+  toEmail: string;
+  recipientName: string;
+  code: string;
+  ttlMinutes?: number;
+}): Promise<OtpEmailResult> {
+  return deliverOtpEmail({
+    ...params,
+    purpose: 'EMAIL_VERIFY',
+  });
+}
+
+export async function sendPasswordResetOtp(params: {
+  toEmail: string;
+  recipientName: string;
+  code: string;
+  ttlMinutes?: number;
+}): Promise<OtpEmailResult> {
+  return deliverOtpEmail({
+    ...params,
+    purpose: 'PASSWORD_RESET',
+  });
 }
