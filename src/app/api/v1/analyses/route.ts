@@ -116,13 +116,12 @@ export async function POST(req: Request) {
       },
     });
 
-    // Save JobMatch rows linked to job.requirements
-    for (let i = 0; i < atsResult.requirementEvaluations.length; i++) {
-      const ev = atsResult.requirementEvaluations[i];
-      const dbReq = job.requirements[i];
-      if (!dbReq) continue;
-      await prisma.jobMatch.create({
-        data: {
+    // Batch-insert JobMatch, Keyword, KeywordMatch, and Recommendation rows in 4 bulk queries instead of 50+ sequential round-trips!
+    const jobMatchRows = atsResult.requirementEvaluations
+      .map((ev, i) => {
+        const dbReq = job.requirements[i];
+        if (!dbReq) return null;
+        return {
           analysisId: analysis.id,
           requirementId: dbReq.id,
           matchStatus: ev.matchStatus,
@@ -130,26 +129,48 @@ export async function POST(req: Request) {
           resumeEvidence: ev.resumeEvidence,
           explanation: ev.explanation,
           transferableSkillNote: ev.transferableSkillNote,
-        },
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => row !== null);
+
+    const uniqueNormalizedKws = Array.from(
+      new Map(
+        atsResult.keywordEvaluations.map((kw) => [
+          kw.keyword.toLowerCase(),
+          {
+            normalizedText: kw.keyword.toLowerCase(),
+            displayText: kw.keyword,
+            category: kw.category,
+          },
+        ])
+      ).values()
+    );
+
+    if (uniqueNormalizedKws.length > 0) {
+      await prisma.keyword.createMany({
+        data: uniqueNormalizedKws,
+        skipDuplicates: true,
       });
     }
 
-    // Save Keyword & KeywordMatch rows
-    for (const kw of atsResult.keywordEvaluations) {
-      const norm = kw.keyword.toLowerCase();
-      const keywordRecord = await prisma.keyword.upsert({
-        where: { normalizedText: norm },
-        update: {},
-        create: {
-          normalizedText: norm,
-          displayText: kw.keyword,
-          category: kw.category,
-        },
-      });
-      await prisma.keywordMatch.create({
-        data: {
+    const keywordRecords =
+      uniqueNormalizedKws.length > 0
+        ? await prisma.keyword.findMany({
+            where: {
+              normalizedText: { in: uniqueNormalizedKws.map((k) => k.normalizedText) },
+            },
+            select: { id: true, normalizedText: true },
+          })
+        : [];
+    const keywordIdByNorm = new Map(keywordRecords.map((k) => [k.normalizedText, k.id]));
+
+    const keywordMatchRows = atsResult.keywordEvaluations
+      .map((kw) => {
+        const kwId = keywordIdByNorm.get(kw.keyword.toLowerCase());
+        if (!kwId) return null;
+        return {
           analysisId: analysis.id,
-          keywordId: keywordRecord.id,
+          keywordId: kwId,
           classification: kw.classification,
           importance: kw.importance,
           jdContext: kw.jdContext,
@@ -158,30 +179,36 @@ export async function POST(req: Request) {
           hasSupportingExp: kw.hasSupportingExp,
           honestRecommendation: kw.honestRecommendation,
           learningPath: kw.learningPath,
-        },
-      });
-    }
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => row !== null);
 
-    // Save Recommendations
-    for (const rec of recommendations) {
-      await prisma.recommendation.create({
-        data: {
-          analysisId: analysis.id,
-          category: rec.category,
-          priority: rec.priority,
-          isFactual: rec.isFactual,
-          targetSection: rec.targetSection,
-          currentContent: rec.currentContent,
-          problemIdentified: rec.problemIdentified,
-          suggestedImprovement: rec.suggestedImprovement,
-          reason: rec.reason,
-          expectedImpact: rec.expectedImpact,
-          evidenceNeeded: rec.evidenceNeeded,
-        },
-      });
-    }
-
-    await recordUsage(auth.user.id, 'JD_ANALYSIS', analysis.id);
+    await Promise.all([
+      jobMatchRows.length > 0
+        ? prisma.jobMatch.createMany({ data: jobMatchRows })
+        : Promise.resolve(),
+      keywordMatchRows.length > 0
+        ? prisma.keywordMatch.createMany({ data: keywordMatchRows })
+        : Promise.resolve(),
+      recommendations.length > 0
+        ? prisma.recommendation.createMany({
+            data: recommendations.map((rec) => ({
+              analysisId: analysis.id,
+              category: rec.category,
+              priority: rec.priority,
+              isFactual: rec.isFactual,
+              targetSection: rec.targetSection,
+              currentContent: rec.currentContent,
+              problemIdentified: rec.problemIdentified,
+              suggestedImprovement: rec.suggestedImprovement,
+              reason: rec.reason,
+              expectedImpact: rec.expectedImpact,
+              evidenceNeeded: rec.evidenceNeeded,
+            })),
+          })
+        : Promise.resolve(),
+      recordUsage(auth.user.id, 'JD_ANALYSIS', analysis.id),
+    ]);
 
     return NextResponse.json({ analysisId: analysis.id });
   } catch (err) {

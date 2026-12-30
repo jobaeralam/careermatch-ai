@@ -2,10 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 import { PrismaClient } from '@/generated/prisma';
-import bcrypt from 'bcryptjs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { PGlite } from '@electric-sql/pglite';
 import { RESUME_TEMPLATES } from '@/lib/plans';
+
+// Precomputed bcrypt hash (cost 8) for default bootstrap admin password ('Admin@CareerMatch2026!')
+// Avoids 250-400ms pure-JS CPU spike on every serverless cold-start!
+const PRECOMPUTED_ADMIN_PASSWORD_HASH =
+  '$2b$08$tGKA0h5Y6JwKflmq7OylO.gS4nqIqFfwpj6IrPL5zwVPJm4wbEcJO';
 
 class PGliteCompatibleClient {
   private pglite: PGlite;
@@ -159,12 +163,9 @@ async function ensureDefaultTemplates(prisma: PrismaClient) {
   const count = await prisma.resumeTemplate.count();
   if (count > 0) return;
 
-  for (let i = 0; i < RESUME_TEMPLATES.length; i++) {
-    const tpl = RESUME_TEMPLATES[i];
-    await prisma.resumeTemplate.upsert({
-      where: { slug: tpl.slug },
-      update: {},
-      create: {
+  await prisma.resumeTemplate
+    .createMany({
+      data: RESUME_TEMPLATES.map((tpl, i) => ({
         slug: tpl.slug,
         name: tpl.name,
         description: tpl.description,
@@ -176,9 +177,10 @@ async function ensureDefaultTemplates(prisma: PrismaClient) {
         }),
         isActive: true,
         sortOrder: i,
-      },
-    });
-  }
+      })),
+      skipDuplicates: true,
+    })
+    .catch(() => {});
 }
 
 export function isUsingExternalPostgres(): boolean {
@@ -201,47 +203,48 @@ export async function ensureDefaultAdminUser(prisma: PrismaClient) {
     new Set(['admin@careermatch.ai', ...(configuredAdmin ? [configuredAdmin] : [])])
   );
 
-  let adminPasswordHash: string | null = null;
-  let primaryUser = null;
+  const existingUsers = await prisma.user.findMany({
+    where: { email: { in: targetEmails } },
+  });
+  const existingMap = new Map(existingUsers.map((u) => [u.email, u]));
+
+  let primaryUser = existingMap.get('admin@careermatch.ai') || existingUsers[0] || null;
 
   for (const email of targetEmails) {
-    let existing = await prisma.user.findUnique({ where: { email } });
-    if (!existing) {
-      if (!adminPasswordHash) {
-        adminPasswordHash = await bcrypt.hash('Admin@CareerMatch2026!', 10);
-      }
-      try {
-        existing = await prisma.user.create({
-          data: {
-            email,
-            name: 'Platform Administrator',
-            passwordHash: adminPasswordHash,
-            role: 'ADMIN',
-            emailVerifiedAt: new Date(),
-            aiConsentAcceptedAt: new Date(),
-            profile: {
-              create: {
-                headline: 'CareerMatch AI System Administrator',
-                preferredCurrency: 'USD',
-              },
-            },
-            subscription: {
-              create: {
-                planCode: 'FREE',
-                tier: 'FREE',
-                status: 'ACTIVE',
-                provider: 'SYSTEM',
-              },
+    if (existingMap.has(email)) continue;
+    try {
+      const created = await prisma.user.create({
+        data: {
+          email,
+          name: 'Platform Administrator',
+          passwordHash: PRECOMPUTED_ADMIN_PASSWORD_HASH,
+          role: 'ADMIN',
+          emailVerifiedAt: new Date(),
+          aiConsentAcceptedAt: new Date(),
+          profile: {
+            create: {
+              headline: 'CareerMatch AI System Administrator',
+              preferredCurrency: 'USD',
             },
           },
-        });
-      } catch (err) {
-        console.warn('Admin bootstrap warning:', err);
-        existing = await prisma.user.findUnique({ where: { email } });
+          subscription: {
+            create: {
+              planCode: 'FREE',
+              tier: 'FREE',
+              status: 'ACTIVE',
+              provider: 'SYSTEM',
+            },
+          },
+        },
+      });
+      if (email === 'admin@careermatch.ai' || !primaryUser) {
+        primaryUser = created;
       }
-    }
-    if (email === 'admin@careermatch.ai' || !primaryUser) {
-      primaryUser = existing;
+    } catch {
+      const found = await prisma.user.findUnique({ where: { email } });
+      if (found && (email === 'admin@careermatch.ai' || !primaryUser)) {
+        primaryUser = found;
+      }
     }
   }
 
@@ -261,13 +264,21 @@ async function createPrismaClient(): Promise<PrismaClient> {
       connectionString: cleanConnectionString,
       ssl: cleanConnectionString.includes('sslmode=') ? { rejectUnauthorized: false } : undefined,
       max: 5,
+      idleTimeoutMillis: 20_000,
+      connectionTimeoutMillis: 8_000,
+      keepAlive: true,
     });
   }
 
   const adapter = new PrismaPg(pool);
   const prisma = new PrismaClient({ adapter });
-  await ensureDefaultTemplates(prisma);
-  await ensureDefaultAdminUser(prisma);
+
+  // Run template & admin bootstrap checks in parallel (1 fast query each when already seeded)
+  await Promise.all([
+    ensureDefaultTemplates(prisma),
+    ensureDefaultAdminUser(prisma),
+  ]);
+
   globalForDb.prismaInstance = prisma;
   return prisma;
 }

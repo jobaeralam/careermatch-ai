@@ -154,17 +154,44 @@ export async function POST(
     },
   });
 
-  for (const kw of afterAts.keywordEvaluations) {
-    const norm = kw.keyword.toLowerCase();
-    const keywordRecord = await prisma.keyword.upsert({
-      where: { normalizedText: norm },
-      update: {},
-      create: { normalizedText: norm, displayText: kw.keyword, category: kw.category },
+  const uniqueAfterKws = Array.from(
+    new Map(
+      afterAts.keywordEvaluations.map((kw) => [
+        kw.keyword.toLowerCase(),
+        {
+          normalizedText: kw.keyword.toLowerCase(),
+          displayText: kw.keyword,
+          category: kw.category,
+        },
+      ])
+    ).values()
+  );
+
+  if (uniqueAfterKws.length > 0) {
+    await prisma.keyword.createMany({
+      data: uniqueAfterKws,
+      skipDuplicates: true,
     });
-    await prisma.keywordMatch.create({
-      data: {
+  }
+
+  const afterKwRecords =
+    uniqueAfterKws.length > 0
+      ? await prisma.keyword.findMany({
+          where: {
+            normalizedText: { in: uniqueAfterKws.map((k) => k.normalizedText) },
+          },
+          select: { id: true, normalizedText: true },
+        })
+      : [];
+  const afterKwIdByNorm = new Map(afterKwRecords.map((k) => [k.normalizedText, k.id]));
+
+  const afterKwMatchRows = afterAts.keywordEvaluations
+    .map((kw) => {
+      const kwId = afterKwIdByNorm.get(kw.keyword.toLowerCase());
+      if (!kwId) return null;
+      return {
         analysisId: newAnalysis.id,
-        keywordId: keywordRecord.id,
+        keywordId: kwId,
         classification: kw.classification,
         importance: kw.importance,
         jdContext: kw.jdContext,
@@ -173,29 +200,33 @@ export async function POST(
         hasSupportingExp: kw.hasSupportingExp,
         honestRecommendation: kw.honestRecommendation,
         learningPath: kw.learningPath,
-      },
-    });
-  }
+      };
+    })
+    .filter((row): row is NonNullable<typeof row> => row !== null);
 
-  for (const rec of afterRecs) {
-    await prisma.recommendation.create({
-      data: {
-        analysisId: newAnalysis.id,
-        category: rec.category,
-        priority: rec.priority,
-        isFactual: rec.isFactual,
-        targetSection: rec.targetSection,
-        currentContent: rec.currentContent,
-        problemIdentified: rec.problemIdentified,
-        suggestedImprovement: rec.suggestedImprovement,
-        reason: rec.reason,
-        expectedImpact: rec.expectedImpact,
-        evidenceNeeded: rec.evidenceNeeded,
-      },
-    });
-  }
-
-  await recordUsage(auth.user.id, 'AI_OPTIMIZE', newAnalysis.id);
+  await Promise.all([
+    afterKwMatchRows.length > 0
+      ? prisma.keywordMatch.createMany({ data: afterKwMatchRows })
+      : Promise.resolve(),
+    afterRecs.length > 0
+      ? prisma.recommendation.createMany({
+          data: afterRecs.map((rec) => ({
+            analysisId: newAnalysis.id,
+            category: rec.category,
+            priority: rec.priority,
+            isFactual: rec.isFactual,
+            targetSection: rec.targetSection,
+            currentContent: rec.currentContent,
+            problemIdentified: rec.problemIdentified,
+            suggestedImprovement: rec.suggestedImprovement,
+            reason: rec.reason,
+            expectedImpact: rec.expectedImpact,
+            evidenceNeeded: rec.evidenceNeeded,
+          })),
+        })
+      : Promise.resolve(),
+    recordUsage(auth.user.id, 'AI_OPTIMIZE', newAnalysis.id),
+  ]);
 
   return NextResponse.json({
     optimizedAnalysisId: newAnalysis.id,

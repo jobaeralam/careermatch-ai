@@ -73,20 +73,20 @@ export async function PATCH(
 
   if (Array.isArray(body.requirements)) {
     await prisma.jobRequirement.deleteMany({ where: { jobDescriptionId: existing.id } });
-    for (const r of body.requirements) {
-      if (!r.text || !String(r.text).trim()) continue;
-      await prisma.jobRequirement.create({
-        data: {
-          jobDescriptionId: existing.id,
-          category: r.category || 'TECHNICAL',
-          requirementType: r.requirementType || 'EXPLICIT_REQUIRED',
-          text: String(r.text).trim(),
-          normalizedKey: String(r.text).trim().toLowerCase().slice(0, 64),
-          importanceWeight: Math.max(1, Math.min(10, Number(r.importanceWeight || 5))),
-          frequency: Number(r.frequency || 1),
-          minYears: r.minYears ? Number(r.minYears) : null,
-        },
-      });
+    const reqRows = body.requirements
+      .filter((r: { text?: unknown }) => r?.text && String(r.text).trim())
+      .map((r: Record<string, unknown>) => ({
+        jobDescriptionId: existing.id,
+        category: String(r.category || 'TECHNICAL'),
+        requirementType: String(r.requirementType || 'EXPLICIT_REQUIRED'),
+        text: String(r.text).trim(),
+        normalizedKey: String(r.text).trim().toLowerCase().slice(0, 64),
+        importanceWeight: Math.max(1, Math.min(10, Number(r.importanceWeight || 5))),
+        frequency: Number(r.frequency || 1),
+        minYears: r.minYears ? Number(r.minYears) : null,
+      }));
+    if (reqRows.length > 0) {
+      await prisma.jobRequirement.createMany({ data: reqRows });
     }
   }
 

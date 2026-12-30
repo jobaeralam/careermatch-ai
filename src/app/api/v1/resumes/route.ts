@@ -17,7 +17,15 @@ export async function GET() {
   const resumes = await prisma.resume.findMany({
     where: { userId: auth.user.id, isArchived: false },
     orderBy: { updatedAt: 'desc' },
-    include: {
+    select: {
+      id: true,
+      title: true,
+      isOriginal: true,
+      sourceResumeId: true,
+      parseConfidence: true,
+      verifiedDataJson: true,
+      createdAt: true,
+      updatedAt: true,
       documentFile: {
         select: { id: true, originalName: true, mimeType: true, sizeBytes: true, ocrUsed: true },
       },

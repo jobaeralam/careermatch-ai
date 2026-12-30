@@ -117,23 +117,24 @@ export async function PATCH(
     },
   });
 
-  // Update section sortOrder & visibility
+  // Update section sortOrder & visibility in parallel
   if (Array.isArray(body.sectionOrder)) {
-    for (let i = 0; i < body.sectionOrder.length; i++) {
-      const item = body.sectionOrder[i];
-      if (item.id) {
-        await prisma.resumeSection
-          .update({
-            where: { id: item.id },
-            data: {
-              sortOrder: i,
-              isVisible: Boolean(item.isVisible),
-              title: item.title ? String(item.title).slice(0, 80) : undefined,
-            },
-          })
-          .catch(() => {});
-      }
-    }
+    await Promise.all(
+      body.sectionOrder.map((item: { id?: string; isVisible?: boolean; title?: string }, i: number) =>
+        item.id
+          ? prisma.resumeSection
+              .update({
+                where: { id: item.id },
+                data: {
+                  sortOrder: i,
+                  isVisible: Boolean(item.isVisible),
+                  title: item.title ? String(item.title).slice(0, 80) : undefined,
+                },
+              })
+              .catch(() => {})
+          : Promise.resolve()
+      )
+    );
   }
 
   // Also sync verifiedDataJson on derived resumes so analyses reflect latest editor edits

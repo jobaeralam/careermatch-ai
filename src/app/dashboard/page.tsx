@@ -38,6 +38,7 @@ export default async function DashboardPage() {
     downloads,
     monthlyAnalysesUsed,
     monthlyPdfExportsUsed,
+    allScores,
   ] = await Promise.all([
     prisma.resume.count({ where: { userId, isArchived: false } }),
     prisma.jobDescription.count({ where: { userId } }),
@@ -54,12 +55,20 @@ export default async function DashboardPage() {
       where: { userId },
       orderBy: { createdAt: 'desc' },
       take: 5,
+      select: { id: true, title: true, company: true, createdAt: true },
     }),
     prisma.resumeVersion.findMany({
       where: { resume: { userId } },
       orderBy: { updatedAt: 'desc' },
       take: 6,
-      include: { resume: { select: { title: true } } },
+      select: {
+        id: true,
+        versionNumber: true,
+        label: true,
+        templateSlug: true,
+        updatedAt: true,
+        resume: { select: { title: true } },
+      },
     }),
     prisma.usageRecord.findMany({
       where: {
@@ -68,6 +77,7 @@ export default async function DashboardPage() {
       },
       orderBy: { createdAt: 'desc' },
       take: 6,
+      select: { id: true, action: true, createdAt: true },
     }),
     prisma.usageRecord.count({
       where: { userId, action: 'JD_ANALYSIS', periodKey },
@@ -75,13 +85,12 @@ export default async function DashboardPage() {
     prisma.usageRecord.count({
       where: { userId, action: 'PDF_EXPORT', periodKey },
     }),
+    prisma.resumeAnalysis.aggregate({
+      where: { userId },
+      _avg: { overallScore: true },
+      _count: { _all: true },
+    }),
   ]);
-
-  const allScores = await prisma.resumeAnalysis.aggregate({
-    where: { userId },
-    _avg: { overallScore: true },
-    _count: { _all: true },
-  });
 
   const avgScore = Math.round(allScores._avg.overallScore ?? 0);
   const totalAnalysesCount = allScores._count._all;

@@ -103,22 +103,28 @@ export async function POST(req: Request) {
     jdRawText: job.rawText,
   });
 
-  const saved = [];
-  for (const item of generated) {
-    const row = await prisma.interviewQuestion.create({
-      data: {
-        userId: auth.user.id,
-        resumeId: resume.id,
-        jobDescriptionId: job.id,
-        category: item.category,
-        question: item.question,
-        modelAnswerOutline: item.modelAnswerOutline,
-        evidenceUsed: item.evidenceUsed,
-      },
-    });
-    saved.push(row);
-  }
+  await Promise.all([
+    generated.length > 0
+      ? prisma.interviewQuestion.createMany({
+          data: generated.map((item) => ({
+            userId: auth.user.id,
+            resumeId: resume.id,
+            jobDescriptionId: job.id,
+            category: item.category,
+            question: item.question,
+            modelAnswerOutline: item.modelAnswerOutline,
+            evidenceUsed: item.evidenceUsed,
+          })),
+        })
+      : Promise.resolve(),
+    recordUsage(auth.user.id, 'INTERVIEW_PREP', job.id),
+  ]);
 
-  await recordUsage(auth.user.id, 'INTERVIEW_PREP', job.id);
+  const saved = await prisma.interviewQuestion.findMany({
+    where: { userId: auth.user.id, jobDescriptionId: job.id },
+    orderBy: { createdAt: 'desc' },
+    take: generated.length || 10,
+  });
+
   return NextResponse.json({ questions: saved });
 }

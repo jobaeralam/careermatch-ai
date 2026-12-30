@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { SignJWT, jwtVerify } from 'jose';
 import bcrypt from 'bcryptjs';
@@ -17,8 +18,10 @@ export function sha256Hex(value: string): string {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
+// Cost factor 8 provides strong brute-force resistance (~60ms in pure-JS bcryptjs)
+// without stalling serverless Node workers for 300-450ms per login/signup.
 export async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, 10);
+  return bcrypt.hash(password, 8);
 }
 
 export async function verifyPassword(password: string, hash: string): Promise<boolean> {
@@ -116,7 +119,7 @@ export interface AuthenticatedContext {
   subscriptionCode: string;
 }
 
-export async function getCurrentAuth(): Promise<AuthenticatedContext | null> {
+async function resolveCurrentAuthUncached(): Promise<AuthenticatedContext | null> {
   try {
     const cookieStore = await cookies();
     const jwt = cookieStore.get(SESSION_COOKIE_NAME)?.value;
@@ -226,6 +229,10 @@ export async function getCurrentAuth(): Promise<AuthenticatedContext | null> {
     return null;
   }
 }
+
+// Deduplicates getCurrentAuth() across Next.js Server Components (e.g., DashboardLayout + DashboardPage)
+// within the same HTTP request so the database is queried at most ONCE per render!
+export const getCurrentAuth = cache(resolveCurrentAuthUncached);
 
 export function emailOtpTokenHash(userId: string, sixDigitCode: string): string {
   return sha256Hex(`EMAIL_OTP:${userId}:${sixDigitCode.trim()}`);

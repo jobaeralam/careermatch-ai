@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -44,11 +44,36 @@ interface LandingPageProps {
   verifiedFeedback: GenuineFeedbackItem[];
 }
 
-export function LandingPage({ isAuthenticated, verifiedFeedback }: LandingPageProps) {
+export function LandingPage({
+  isAuthenticated: initialIsAuthenticated,
+  verifiedFeedback: initialVerifiedFeedback,
+}: LandingPageProps) {
   const { theme, toggleTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [demoTab, setDemoTab] = useState<'upload' | 'analysis' | 'rewrite'>('upload');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [isAuthenticated, setIsAuthenticated] = useState(initialIsAuthenticated);
+  const [verifiedFeedback, setVerifiedFeedback] =
+    useState<GenuineFeedbackItem[]>(initialVerifiedFeedback);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/v1/public/landing')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        if (typeof data.isAuthenticated === 'boolean') {
+          setIsAuthenticated(data.isAuthenticated);
+        }
+        if (Array.isArray(data.verifiedFeedback) && data.verifiedFeedback.length > 0) {
+          setVerifiedFeedback(data.verifiedFeedback);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const primaryHref = isAuthenticated ? '/dashboard/analyze' : '/register';
 
