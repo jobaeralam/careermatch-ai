@@ -19,9 +19,6 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const [googleEnabled, setGoogleEnabled] = useState(false);
 
-  const [deliveryMode, setDeliveryMode] = useState<'resend' | 'smtp' | 'preview' | null>(null);
-  const [previewOtpCode, setPreviewOtpCode] = useState<string | null>(null);
-
   useEffect(() => {
     fetch('/api/v1/health')
       .then((r) => r.json())
@@ -50,8 +47,6 @@ export default function RegisterPage() {
       if (!res.ok) {
         setError(json.error || 'Registration failed.');
       } else if (json.requiresEmailVerification) {
-        setDeliveryMode(json.emailDeliveryMode || null);
-        setPreviewOtpCode(json.previewOtpCode || null);
         setStep('otp');
       } else {
         router.push('/dashboard');
@@ -110,8 +105,6 @@ export default function RegisterPage() {
             {step === 'otp' ? (
               <SixDigitVerifyPanel
                 email={email.trim().toLowerCase()}
-                initialDeliveryMode={deliveryMode}
-                initialPreviewCode={previewOtpCode}
                 onVerified={() => {
                   router.push('/dashboard');
                   router.refresh();

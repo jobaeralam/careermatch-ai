@@ -41,10 +41,12 @@ function LoginFormInner() {
       if (!res.ok) {
         setError(json.error || 'Unable to sign in.');
       } else if (json.requiresEmailVerification) {
-        const qs = new URLSearchParams({ email: json.user.email });
-        if (json.emailDeliveryMode) qs.set('mode', json.emailDeliveryMode);
-        if (json.previewOtpCode) qs.set('preview', json.previewOtpCode);
-        router.push(`/verify-email?${qs.toString()}`);
+        if (json.emailError) {
+          setError(json.emailError);
+        } else {
+          const qs = new URLSearchParams({ email: json.user.email });
+          router.push(`/verify-email?${qs.toString()}`);
+        }
       } else {
         router.push('/dashboard');
         router.refresh();

@@ -1,11 +1,11 @@
 import nodemailer from 'nodemailer';
 
-export type EmailDeliveryMode = 'resend' | 'smtp' | 'preview';
+export type EmailDeliveryMode = 'resend' | 'smtp' | 'unconfigured';
 
 export interface OtpEmailResult {
   delivered: boolean;
   mode: EmailDeliveryMode;
-  previewCode?: string;
+  error?: string;
 }
 
 export function isEmailDeliveryConfigured(): boolean {
@@ -84,9 +84,10 @@ export async function sendEmailVerificationOtp(params: {
     ttlMinutes,
   });
 
+  const smtpUser = (process.env.SMTP_USER || '').trim();
   const fromAddress =
     (process.env.EMAIL_FROM || process.env.SMTP_FROM || '').trim() ||
-    'CareerMatch AI <noreply@jobaeralam.com>';
+    (smtpUser ? `CareerMatch AI <${smtpUser}>` : 'CareerMatch AI <noreply@jobaeralam.com>');
 
   // 1. Resend HTTP API (ideal for Azure Static Web Apps / serverless functions)
   const resendKey = (process.env.RESEND_API_KEY || '').trim();
@@ -109,15 +110,25 @@ export async function sendEmailVerificationOtp(params: {
       if (res.ok) {
         return { delivered: true, mode: 'resend' };
       }
-      console.warn('Resend API email warning:', res.status, await res.text().catch(() => ''));
+      const errBody = await res.text().catch(() => '');
+      console.error('Resend API email delivery failed:', res.status, errBody);
+      return {
+        delivered: false,
+        mode: 'resend',
+        error: 'Email provider rejected the verification message. Check EMAIL_FROM / RESEND_API_KEY in Azure Environment variables.',
+      };
     } catch (err) {
-      console.warn('Resend API transport error:', err);
+      console.error('Resend API transport error:', err);
+      return {
+        delivered: false,
+        mode: 'resend',
+        error: 'Could not reach Resend email service. Please try again shortly.',
+      };
     }
   }
 
-  // 2. Standard SMTP via Nodemailer (Gmail App Password, Spaceship SMTP, SendGrid, SES, etc.)
+  // 2. Standard SMTP via Nodemailer (Gmail App Password, Spaceship Mail, SendGrid, SES, etc.)
   const smtpHost = (process.env.SMTP_HOST || '').trim();
-  const smtpUser = (process.env.SMTP_USER || '').trim();
   const smtpPass = (process.env.SMTP_PASS || '').trim();
 
   if (smtpHost && smtpUser && smtpPass) {
@@ -131,7 +142,9 @@ export async function sendEmailVerificationOtp(params: {
         secure,
         auth: {
           user: smtpUser,
-          pass: smtpPass,
+          pass: smtpPass.replace(/\s+/g, '') && smtpHost.includes('gmail')
+            ? smtpPass.replace(/\s+/g, '')
+            : smtpPass,
         },
       });
 
@@ -145,17 +158,20 @@ export async function sendEmailVerificationOtp(params: {
 
       return { delivered: true, mode: 'smtp' };
     } catch (err) {
-      console.warn('SMTP email send failed, falling back to preview code:', err);
+      console.error('SMTP email send failed:', err);
+      return {
+        delivered: false,
+        mode: 'smtp',
+        error: 'Failed to send verification email via SMTP. Check SMTP_HOST, SMTP_PORT, SMTP_USER, and SMTP_PASS in Azure Environment variables.',
+      };
     }
   }
 
-  // 3. Zero-config preview fallback when no SMTP / Resend credentials are configured yet
-  console.info(
-    `[CareerMatch AI Email OTP Preview] To=${params.toEmail} | 6-Digit Code=${params.code}`
-  );
+  // Never leak the 6-digit OTP code in API responses or on screen!
   return {
     delivered: false,
-    mode: 'preview',
-    previewCode: params.code,
+    mode: 'unconfigured',
+    error:
+      'Email verification service is not configured yet on the server. Please configure SMTP (SMTP_HOST, SMTP_USER, SMTP_PASS) or RESEND_API_KEY in Azure Environment variables.',
   };
 }

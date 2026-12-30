@@ -13,8 +13,6 @@ function VerifyEmailInner() {
   const searchParams = useSearchParams();
   const token = searchParams.get('token') || '';
   const queryEmail = searchParams.get('email') || '';
-  const queryMode = searchParams.get('mode') as 'resend' | 'smtp' | 'preview' | null;
-  const queryPreview = searchParams.get('preview') || null;
 
   const [email, setEmail] = useState(queryEmail);
   const [loadingSession, setLoadingSession] = useState(!token && !queryEmail);
@@ -104,8 +102,6 @@ function VerifyEmailInner() {
             ) : email ? (
               <SixDigitVerifyPanel
                 email={email}
-                initialDeliveryMode={queryMode}
-                initialPreviewCode={queryPreview}
                 onVerified={() => {
                   router.push('/dashboard');
                   router.refresh();

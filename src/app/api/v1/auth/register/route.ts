@@ -7,7 +7,10 @@ import {
   hashPassword,
 } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { sendEmailVerificationOtp } from '@/services/email-service';
+import {
+  isEmailDeliveryConfigured,
+  sendEmailVerificationOtp,
+} from '@/services/email-service';
 
 const RegisterSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
@@ -40,12 +43,21 @@ export async function POST(req: Request) {
       );
     }
 
+    if (!isEmailDeliveryConfigured()) {
+      return NextResponse.json(
+        {
+          error:
+            'Email delivery is not configured on the server yet. Please configure SMTP (SMTP_HOST, SMTP_USER, SMTP_PASS) or RESEND_API_KEY in Azure Environment variables to send 6-digit verification emails.',
+        },
+        { status: 503 }
+      );
+    }
+
     const { name, email, password, aiConsent, preferredCurrency } = parsed.data;
     const prisma = await getDb();
 
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
-      // If an unverified user re-submits signup, refresh their password/name and resend a fresh 6-digit code!
       if (!existing.emailVerifiedAt) {
         const updatedHash = await hashPassword(password);
         const updatedUser = await prisma.user.update({
@@ -63,6 +75,14 @@ export async function POST(req: Request) {
           code: otp.code,
           ttlMinutes: 15,
         });
+
+        if (!delivery.delivered) {
+          return NextResponse.json(
+            { error: delivery.error || 'Could not deliver verification email.' },
+            { status: 502 }
+          );
+        }
+
         await createUserSession(updatedUser.id, {
           ipAddress: ip,
           userAgent: req.headers.get('user-agent') || undefined,
@@ -71,7 +91,6 @@ export async function POST(req: Request) {
         return NextResponse.json({
           requiresEmailVerification: true,
           emailDeliveryMode: delivery.mode,
-          previewOtpCode: delivery.previewCode,
           user: {
             id: updatedUser.id,
             name: updatedUser.name,
@@ -124,6 +143,13 @@ export async function POST(req: Request) {
       ttlMinutes: 15,
     });
 
+    if (!delivery.delivered) {
+      return NextResponse.json(
+        { error: delivery.error || 'Could not send verification email to your address.' },
+        { status: 502 }
+      );
+    }
+
     await createUserSession(user.id, {
       ipAddress: ip,
       userAgent: req.headers.get('user-agent') || undefined,
@@ -142,7 +168,6 @@ export async function POST(req: Request) {
     return NextResponse.json({
       requiresEmailVerification: true,
       emailDeliveryMode: delivery.mode,
-      previewOtpCode: delivery.previewCode,
       user: {
         id: user.id,
         name: user.name,

@@ -8,21 +8,16 @@ import {
   MailCheck,
   RefreshCw,
   ArrowLeft,
-  Info,
 } from 'lucide-react';
 
 interface SixDigitVerifyPanelProps {
   email: string;
-  initialDeliveryMode?: 'resend' | 'smtp' | 'preview' | null;
-  initialPreviewCode?: string | null;
   onVerified: () => void;
   onChangeEmail?: () => void;
 }
 
 export function SixDigitVerifyPanel({
   email,
-  initialDeliveryMode = null,
-  initialPreviewCode = null,
   onVerified,
   onChangeEmail,
 }: SixDigitVerifyPanelProps) {
@@ -32,8 +27,6 @@ export function SixDigitVerifyPanel({
   const [cooldown, setCooldown] = useState(30);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [deliveryMode, setDeliveryMode] = useState<string | null>(initialDeliveryMode);
-  const [previewCode, setPreviewCode] = useState<string | null>(initialPreviewCode);
 
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
@@ -91,7 +84,6 @@ export function SixDigitVerifyPanel({
       return;
     }
 
-    // Handle multi-digit paste or mobile autofill directly into any box
     if (clean.length > 1) {
       const sliced = clean.slice(0, 6).split('');
       const next = ['', '', '', '', '', ''];
@@ -160,14 +152,12 @@ export function SixDigitVerifyPanel({
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || 'Could not resend verification code.');
+        setError(json.error || 'Could not resend verification email.');
       } else if (json.alreadyVerified) {
         onVerified();
       } else {
         setDigits(['', '', '', '', '', '']);
         setCooldown(45);
-        if (json.emailDeliveryMode) setDeliveryMode(json.emailDeliveryMode);
-        setPreviewCode(json.previewOtpCode || null);
         setNotice(json.message || `Sent a fresh 6-digit code to ${email}.`);
         inputRefs.current[0]?.focus();
       }
@@ -178,13 +168,6 @@ export function SixDigitVerifyPanel({
     }
   };
 
-  const handleAutofillPreview = () => {
-    if (!previewCode) return;
-    const chars = previewCode.slice(0, 6).split('');
-    setDigits(chars);
-    void submitCode(chars.join(''));
-  };
-
   return (
     <div className="space-y-5">
       <div className="text-center">
@@ -192,50 +175,13 @@ export function SixDigitVerifyPanel({
           <MailCheck className="h-6 w-6" />
         </div>
         <h2 className="mt-3 text-lg font-extrabold text-navy-900 dark:text-white">
-          Enter your 6-digit verification code
+          Check your email for the 6-digit code
         </h2>
-        <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-          {deliveryMode === 'preview' ? (
-            <>
-              Verification code generated for <strong className="text-brand-600 dark:text-brand-400">{email}</strong>
-            </>
-          ) : (
-            <>
-              We sent a 6-digit verification code to{' '}
-              <strong className="text-brand-600 dark:text-brand-400">{email}</strong>. It expires in 15 minutes.
-            </>
-          )}
+        <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          We sent a 6-digit verification code to{' '}
+          <strong className="text-brand-600 dark:text-brand-400">{email}</strong>. Please check your inbox (and Spam/Junk folder) and enter the code below within 15 minutes.
         </p>
       </div>
-
-      {previewCode && (
-        <div className="rounded-xl border border-amber-300/80 bg-amber-50/90 p-3.5 text-xs text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-start gap-2">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              <div>
-                <p className="font-bold">Instant Verification Code (SMTP/Resend not configured yet)</p>
-                <p className="mt-0.5 text-[11px] opacity-90">
-                  Add <code className="rounded bg-amber-200/60 px-1 dark:bg-amber-900/60">SMTP_HOST</code> or{' '}
-                  <code className="rounded bg-amber-200/60 px-1 dark:bg-amber-900/60">RESEND_API_KEY</code> in environment variables for live inbox delivery. Your active 6-digit code is:
-                </p>
-              </div>
-            </div>
-          </div>
-          <div className="mt-2.5 flex items-center justify-between rounded-lg border border-amber-300 bg-white px-3.5 py-2 dark:border-amber-800 dark:bg-navy-950">
-            <span className="font-mono text-lg font-extrabold tracking-[0.28em] text-brand-700 dark:text-brand-400">
-              {previewCode}
-            </span>
-            <button
-              type="button"
-              onClick={handleAutofillPreview}
-              className="rounded-lg bg-gradient-to-r from-[#2563EB] to-[#0284C7] px-3 py-1 text-[11px] font-bold text-white hover:opacity-95"
-            >
-              Auto-Fill &amp; Verify
-            </button>
-          </div>
-        </div>
-      )}
 
       {error && (
         <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">

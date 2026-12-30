@@ -220,13 +220,16 @@ export async function PUT(req: Request) {
     ttlMinutes: 15,
   });
 
+  if (!delivery.delivered) {
+    return NextResponse.json(
+      { error: delivery.error || 'Could not send verification email.' },
+      { status: 502 }
+    );
+  }
+
   return NextResponse.json({
     ok: true,
     emailDeliveryMode: delivery.mode,
-    previewOtpCode: delivery.previewCode,
-    message:
-      delivery.mode === 'preview'
-        ? 'Generated a new 6-digit verification code.'
-        : `Sent a new 6-digit verification code to ${user.email}.`,
+    message: `Sent a new 6-digit verification code to ${user.email}.`,
   });
 }

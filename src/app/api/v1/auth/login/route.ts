@@ -80,7 +80,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         requiresEmailVerification: true,
         emailDeliveryMode: delivery.mode,
-        previewOtpCode: delivery.previewCode,
+        emailError: delivery.delivered ? null : delivery.error,
         user: {
           id: user.id,
           name: user.name,
