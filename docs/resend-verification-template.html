@@ -16,11 +16,6 @@
       -webkit-font-smoothing: antialiased;
     "
   >
-    <!-- Preheader structured specifically so Gmail, Apple Mail & Outlook trigger the native "Copy code" chip at the top of the email -->
-    <div style="display: none; max-height: 0; overflow: hidden; opacity: 0; mso-hide: all;">
-      Your CareerMatch AI verification code is {{{CODE|123456}}}. Enter this code to continue.
-    </div>
-
     <table
       role="presentation"
       width="100%"
@@ -31,7 +26,7 @@
     >
       <tr>
         <td align="center">
-          <!-- Main White Verification Card (Cloudflare-inspired clean layout triggers Gmail's top "Code Requested -> Copy code" card reliably) -->
+          <!-- Main White Verification Card -->
           <table
             role="presentation"
             width="540"
@@ -48,7 +43,7 @@
               box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
             "
           >
-            <!-- Top Accent Bar (CareerMatch AI / jobaeralam.com Azure-to-Emerald Gradient) -->
+            <!-- Top Accent Bar (CareerMatch AI Azure-to-Emerald Gradient) -->
             <tr>
               <td
                 style="
@@ -125,12 +120,12 @@
                     color: #334155;
                   "
                 >
-                  Hello <strong>{{{NAME|Candidate}}}</strong>, a verification request was made for your
-                  CareerMatch AI account (<span style="color: #2563eb; font-weight: 600;">{{{EMAIL|your email}}}</span>).
+                  Hello <strong>{{{NAME}}}</strong>, a verification request was made for your
+                  CareerMatch AI account (<span style="color: #2563eb; font-weight: 600;">{{{EMAIL}}}</span>).
                   Enter this verification code on the sign-up page to continue:
                 </p>
 
-                <!-- 6-Digit Verification Code Block (Contiguous 6 digits + user-select:all so 1 tap highlights the whole code, AND Gmail auto-extracts it into the top "Copy code" button!) -->
+                <!-- 6-Digit Verification Code Block -->
                 <table
                   role="presentation"
                   width="100%"
@@ -169,7 +164,7 @@
                           user-select: all;
                         "
                       >
-                        {{{CODE|123456}}}
+                        {{{CODE}}}
                       </div>
                       <div style="margin-top: 8px; font-size: 11px; color: #64748b;">
                         Tip: Click the code once to select all 6 digits, or use the button below
@@ -178,7 +173,7 @@
                   </tr>
                 </table>
 
-                <!-- Action Buttons: Copy Code / Auto-Fill & Verify -->
+                <!-- Action Pills: Single whole-URL Resend variables so href never gets URL-encoded into %7B%7B%7B -->
                 <table
                   role="presentation"
                   width="100%"
@@ -190,7 +185,7 @@
                   <tr>
                     <td align="center">
                       <a
-                        href="https://careermatch.jobaeralam.com/verify-email?email={{{EMAIL}}}&code={{{CODE}}}&copy=1"
+                        href="{{{COPY_URL}}}"
                         target="_blank"
                         style="
                           display: inline-block;
@@ -207,7 +202,7 @@
                         Copy code
                       </a>
                       <a
-                        href="https://careermatch.jobaeralam.com/verify-email?email={{{EMAIL}}}&code={{{CODE}}}"
+                        href="{{{VERIFY_URL}}}"
                         target="_blank"
                         style="
                           display: inline-block;
@@ -228,15 +223,8 @@
                   </tr>
                 </table>
 
-                <!-- Request & Security Details (Cloudflare style) -->
-                <h2
-                  style="
-                    margin: 0 0 8px 0;
-                    font-size: 14px;
-                    font-weight: 700;
-                    color: #0f172a;
-                  "
-                >
+                <!-- Verification Details -->
+                <h2 style="margin: 0 0 8px 0; font-size: 14px; font-weight: 700; color: #0f172a;">
                   Verification details
                 </h2>
                 <ul
@@ -249,18 +237,11 @@
                   "
                 >
                   <li><strong>Platform:</strong> CareerMatch AI (100% Free Resume &amp; ATS Analyzer)</li>
-                  <li><strong>Account:</strong> {{{EMAIL|Candidate Workspace}}}</li>
-                  <li><strong>Code validity:</strong> {{{TTL_MINUTES|15}}} minutes (one-time use)</li>
+                  <li><strong>Account:</strong> {{{EMAIL}}}</li>
+                  <li><strong>Code validity:</strong> {{{TTL_MINUTES}}} minutes (one-time use)</li>
                 </ul>
 
-                <h2
-                  style="
-                    margin: 0 0 6px 0;
-                    font-size: 14px;
-                    font-weight: 700;
-                    color: #0f172a;
-                  "
-                >
+                <h2 style="margin: 0 0 6px 0; font-size: 14px; font-weight: 700; color: #0f172a;">
                   Why am I receiving this email?
                 </h2>
                 <p style="margin: 0; font-size: 12.5px; line-height: 1.6; color: #475569;">
@@ -279,7 +260,7 @@
             </tr>
           </table>
 
-          <!-- Clean Outer Footer -->
+          <!-- Footer -->
           <table
             role="presentation"
             width="540"

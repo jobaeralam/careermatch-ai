@@ -173,6 +173,11 @@ export async function sendEmailVerificationOtp(params: {
   const resendTemplateId = (process.env.RESEND_TEMPLATE_ID || '').trim();
   if (resendKey) {
     try {
+      const encodedEmail = encodeURIComponent(params.toEmail || '');
+      const encodedCode = encodeURIComponent(params.code);
+      const copyUrl = `https://careermatch.jobaeralam.com/verify-email?email=${encodedEmail}&code=${encodedCode}&copy=1`;
+      const verifyUrl = `https://careermatch.jobaeralam.com/verify-email?email=${encodedEmail}&code=${encodedCode}`;
+
       const payload = resendTemplateId
         ? {
             from: fromAddress,
@@ -185,6 +190,8 @@ export async function sendEmailVerificationOtp(params: {
                 EMAIL: params.toEmail,
                 CODE: params.code,
                 TTL_MINUTES: String(ttlMinutes),
+                COPY_URL: copyUrl,
+                VERIFY_URL: verifyUrl,
               },
             },
           }
