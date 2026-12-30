@@ -13,6 +13,8 @@ function VerifyEmailInner() {
   const searchParams = useSearchParams();
   const token = searchParams.get('token') || '';
   const queryEmail = searchParams.get('email') || '';
+  const queryCode = searchParams.get('code') || '';
+  const queryCopy = searchParams.get('copy') === '1';
 
   const [email, setEmail] = useState(queryEmail);
   const [loadingSession, setLoadingSession] = useState(!token && !queryEmail);
@@ -102,6 +104,8 @@ function VerifyEmailInner() {
             ) : email ? (
               <SixDigitVerifyPanel
                 email={email}
+                initialCodeFromEmailLink={queryCode}
+                autoCopyFromEmailLink={queryCopy}
                 onVerified={() => {
                   router.push('/dashboard');
                   router.refresh();

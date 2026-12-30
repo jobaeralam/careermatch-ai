@@ -12,12 +12,16 @@ import {
 
 interface SixDigitVerifyPanelProps {
   email: string;
+  initialCodeFromEmailLink?: string;
+  autoCopyFromEmailLink?: boolean;
   onVerified: () => void;
   onChangeEmail?: () => void;
 }
 
 export function SixDigitVerifyPanel({
   email,
+  initialCodeFromEmailLink = '',
+  autoCopyFromEmailLink = false,
   onVerified,
   onChangeEmail,
 }: SixDigitVerifyPanelProps) {
@@ -31,7 +35,21 @@ export function SixDigitVerifyPanel({
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   useEffect(() => {
+    const cleanLinkCode = initialCodeFromEmailLink.replace(/\D/g, '').slice(0, 6);
+    if (cleanLinkCode.length === 6) {
+      setDigits(cleanLinkCode.split(''));
+      if (autoCopyFromEmailLink) {
+        navigator.clipboard?.writeText(cleanLinkCode).catch(() => {});
+        setNotice(
+          `Code ${cleanLinkCode} copied to clipboard and pre-filled! Click "Verify Email & Enter Workspace" below.`
+        );
+      } else {
+        void submitCode(cleanLinkCode);
+      }
+      return;
+    }
     inputRefs.current[0]?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
