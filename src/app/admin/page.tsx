@@ -11,11 +11,13 @@ import {
   Layers,
   ArrowLeft,
   Save,
+  Trash2,
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 
 interface AdminPayload {
+  currentAdminId?: string;
   kpis: {
     totalUsers: number;
     totalResumesCount: number;
@@ -96,6 +98,8 @@ export default function AdminDashboardPage() {
     'Strict anti-fabrication prompt v1.0: Never invent skills, metrics, dates, or credentials.'
   );
   const [notice, setNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
 
   const loadAdmin = useCallback(async () => {
     const res = await fetch('/api/v1/admin');
@@ -125,6 +129,7 @@ export default function AdminDashboardPage() {
     userId: string,
     patch: { role?: string; isSuspended?: boolean; planCode?: string }
   ) => {
+    setActionError(null);
     await fetch('/api/v1/admin', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -132,6 +137,34 @@ export default function AdminDashboardPage() {
     });
     setNotice('Updated user account & subscription policy (logged to AuditLog).');
     await loadAdmin();
+  };
+
+  const handleDeleteUser = async (userId: string, email: string) => {
+    const confirmed = window.confirm(
+      `Permanently delete user "${email}" and all of their resumes, analyses, and stored documents? This action cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setDeletingUserId(userId);
+    setActionError(null);
+    setNotice(null);
+
+    try {
+      const res = await fetch(`/api/v1/admin?userId=${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(json.error || 'Could not delete user.');
+      } else {
+        setNotice(json.message || `Permanently deleted user ${email} (logged to AuditLog).`);
+        await loadAdmin();
+      }
+    } catch {
+      setActionError('Network error while deleting user.');
+    } finally {
+      setDeletingUserId(null);
+    }
   };
 
   const handleToggleTemplate = async (templateId: string, isActive: boolean, minTier: string) => {
@@ -203,8 +236,14 @@ export default function AdminDashboardPage() {
         </div>
 
         {notice && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
             {notice}
+          </div>
+        )}
+
+        {actionError && (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+            {actionError}
           </div>
         )}
 
@@ -303,19 +342,37 @@ export default function AdminDashboardPage() {
                       {u._count.resumes} resumes • {u._count.analyses} analyses
                     </td>
                     <td className="py-2.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleUpdateUser(u.id, { isSuspended: !u.isSuspended })
-                        }
-                        className={`rounded-lg px-2.5 py-1 font-semibold ${
-                          u.isSuspended
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-red-50 text-red-700'
-                        }`}
-                      >
-                        {u.isSuspended ? 'Unsuspend' : 'Suspend'}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateUser(u.id, { isSuspended: !u.isSuspended })
+                          }
+                          className={`rounded-lg px-2.5 py-1 font-semibold ${
+                            u.isSuspended
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300'
+                          }`}
+                        >
+                          {u.isSuspended ? 'Unsuspend' : 'Suspend'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            deletingUserId === u.id || data.currentAdminId === u.id
+                          }
+                          title={
+                            data.currentAdminId === u.id
+                              ? 'Cannot delete your currently signed-in admin account'
+                              : `Delete ${u.email}`
+                          }
+                          onClick={() => handleDeleteUser(u.id, u.email)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {deletingUserId === u.id ? 'Deleting...' : 'Delete'}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

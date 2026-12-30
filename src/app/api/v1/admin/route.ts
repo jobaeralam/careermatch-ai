@@ -1,7 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { NextResponse } from 'next/server';
 import { getCurrentAuth } from '@/lib/auth';
 import { getDb } from '@/lib/db';
 import { PLAN_DEFINITIONS, type PlanCode } from '@/lib/plans';
+import { getPrivateStorageRoot } from '@/services/storage-service';
 
 async function requireAdmin() {
   const auth = await getCurrentAuth();
@@ -147,6 +150,7 @@ export async function GET() {
       totalEstimatedAiCostUsd: aiAgg._sum.estimatedCostUsd ?? 0,
       avgAiLatencyMs: Math.round(aiAgg._avg.latencyMs ?? 0),
     },
+    currentAdminId: admin.user.id,
     users,
     templates,
     settings,
@@ -255,4 +259,69 @@ export async function PATCH(req: Request) {
   }
 
   return NextResponse.json({ error: 'Unknown admin action' }, { status: 400 });
+}
+
+export async function DELETE(req: Request) {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return NextResponse.json({ error: 'Forbidden — Admin role required' }, { status: 403 });
+  }
+
+  const { searchParams } = new URL(req.url);
+  const targetUserId = (searchParams.get('userId') || '').trim();
+  if (!targetUserId) {
+    return NextResponse.json({ error: 'userId is required.' }, { status: 400 });
+  }
+
+  if (targetUserId === admin.user.id) {
+    return NextResponse.json(
+      { error: 'You cannot delete your own active administrator session from here.' },
+      { status: 400 }
+    );
+  }
+
+  const prisma = await getDb();
+  const target = await prisma.user.findUnique({
+    where: { id: targetUserId },
+    select: { id: true, email: true, role: true },
+  });
+
+  if (!target) {
+    return NextResponse.json({ error: 'User not found.' }, { status: 404 });
+  }
+
+  // Prevent accidentally deleting the last remaining ADMIN account
+  if (target.role === 'ADMIN') {
+    const adminCount = await prisma.user.count({ where: { role: 'ADMIN' } });
+    if (adminCount <= 1) {
+      return NextResponse.json(
+        { error: 'Cannot delete the last remaining administrator account.' },
+        { status: 400 }
+      );
+    }
+  }
+
+  // Clean up private vault files on disk if present
+  try {
+    const baseStorage = path.join(getPrivateStorageRoot(), target.id);
+    if (fs.existsSync(baseStorage)) {
+      fs.rmSync(baseStorage, { recursive: true, force: true });
+    }
+  } catch {
+    // Ephemeral serverless storage cleanup is best-effort
+  }
+
+  await prisma.user.delete({ where: { id: target.id } });
+
+  await prisma.auditLog.create({
+    data: {
+      actorId: admin.user.id,
+      action: 'ADMIN_DELETED_USER',
+      targetType: 'User',
+      targetId: target.id,
+      metadata: JSON.stringify({ deletedEmail: target.email, deletedRole: target.role }),
+    },
+  });
+
+  return NextResponse.json({ ok: true, message: `Deleted user ${target.email}.` });
 }
