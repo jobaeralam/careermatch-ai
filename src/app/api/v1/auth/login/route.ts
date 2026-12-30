@@ -66,6 +66,30 @@ export async function POST(req: Request) {
       userAgent: req.headers.get('user-agent') || undefined,
     });
 
+    if (!user.emailVerifiedAt && user.role !== 'ADMIN') {
+      const { createEmailVerificationOtp } = await import('@/lib/auth');
+      const { sendEmailVerificationOtp } = await import('@/services/email-service');
+      const otp = await createEmailVerificationOtp(user.id, 15);
+      const delivery = await sendEmailVerificationOtp({
+        toEmail: user.email,
+        recipientName: user.name,
+        code: otp.code,
+        ttlMinutes: 15,
+      });
+
+      return NextResponse.json({
+        requiresEmailVerification: true,
+        emailDeliveryMode: delivery.mode,
+        previewOtpCode: delivery.previewCode,
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+        },
+      });
+    }
+
     return NextResponse.json({
       user: {
         id: user.id,

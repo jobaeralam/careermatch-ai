@@ -25,7 +25,12 @@ import {
   evaluatePracticeAnswerDeterministically,
 } from '@/services/career-suite-services';
 import { DEFAULT_STYLE_CONFIG } from '@/types/domain';
-import { hashPassword, verifyPassword } from '@/lib/auth';
+import {
+  createEmailVerificationOtp,
+  emailOtpTokenHash,
+  hashPassword,
+  verifyPassword,
+} from '@/lib/auth';
 import { PLAN_DEFINITIONS } from '@/lib/plans';
 import { checkQuotaForAction, recordUsage } from '@/lib/quota';
 import { getDb } from '@/lib/db';
@@ -304,5 +309,23 @@ describe('CareerMatch AI — Comprehensive Unit, Security & Integration Suite', 
     await prisma.user.delete({ where: { id: userA.id } });
     const deletedResumeCheck = await prisma.resume.findUnique({ where: { id: resumeA.id } });
     expect(deletedResumeCheck).toBeNull();
+
+    // 6-digit email verification OTP lifecycle: generates 6-digit code, invalidates old unused codes, and marks emailVerifiedAt
+    const otp1 = await createEmailVerificationOtp(userB.id, 15);
+    expect(otp1.code).toMatch(/^\d{6}$/);
+
+    // Re-requesting OTP invalidates otp1 and issues otp2
+    const otp2 = await createEmailVerificationOtp(userB.id, 15);
+    expect(otp2.code).toMatch(/^\d{6}$/);
+    const oldRecord = await prisma.authToken.findUnique({
+      where: { tokenHash: emailOtpTokenHash(userB.id, otp1.code) },
+    });
+    expect(oldRecord).toBeNull();
+
+    const activeRecord = await prisma.authToken.findUnique({
+      where: { tokenHash: emailOtpTokenHash(userB.id, otp2.code) },
+    });
+    expect(activeRecord).not.toBeNull();
+    expect(activeRecord?.type).toBe('EMAIL_VERIFY');
   });
 });

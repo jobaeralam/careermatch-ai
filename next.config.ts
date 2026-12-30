@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
     '@prisma/adapter-pg',
     '@electric-sql/pglite',
     'pg',
+    'nodemailer',
     'tesseract.js',
     'mammoth',
     'unpdf',

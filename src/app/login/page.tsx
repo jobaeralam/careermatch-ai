@@ -40,6 +40,11 @@ function LoginFormInner() {
       const json = await res.json();
       if (!res.ok) {
         setError(json.error || 'Unable to sign in.');
+      } else if (json.requiresEmailVerification) {
+        const qs = new URLSearchParams({ email: json.user.email });
+        if (json.emailDeliveryMode) qs.set('mode', json.emailDeliveryMode);
+        if (json.previewOtpCode) qs.set('preview', json.previewOtpCode);
+        router.push(`/verify-email?${qs.toString()}`);
       } else {
         router.push('/dashboard');
         router.refresh();

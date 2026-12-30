@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getDb } from '@/lib/db';
 import {
+  createEmailVerificationOtp,
   createUserSession,
-  createVerificationOrResetToken,
   hashPassword,
 } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { sendEmailVerificationOtp } from '@/services/email-service';
 
 const RegisterSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
@@ -44,8 +45,44 @@ export async function POST(req: Request) {
 
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
+      // If an unverified user re-submits signup, refresh their password/name and resend a fresh 6-digit code!
+      if (!existing.emailVerifiedAt) {
+        const updatedHash = await hashPassword(password);
+        const updatedUser = await prisma.user.update({
+          where: { id: existing.id },
+          data: {
+            name,
+            passwordHash: updatedHash,
+            aiConsentAcceptedAt: aiConsent ? new Date() : null,
+          },
+        });
+        const otp = await createEmailVerificationOtp(updatedUser.id, 15);
+        const delivery = await sendEmailVerificationOtp({
+          toEmail: updatedUser.email,
+          recipientName: updatedUser.name,
+          code: otp.code,
+          ttlMinutes: 15,
+        });
+        await createUserSession(updatedUser.id, {
+          ipAddress: ip,
+          userAgent: req.headers.get('user-agent') || undefined,
+        });
+
+        return NextResponse.json({
+          requiresEmailVerification: true,
+          emailDeliveryMode: delivery.mode,
+          previewOtpCode: delivery.previewCode,
+          user: {
+            id: updatedUser.id,
+            name: updatedUser.name,
+            email: updatedUser.email,
+            role: updatedUser.role,
+          },
+        });
+      }
+
       return NextResponse.json(
-        { error: 'An account with this email already exists.' },
+        { error: 'An account with this email already exists. Please sign in.' },
         { status: 409 }
       );
     }
@@ -60,6 +97,7 @@ export async function POST(req: Request) {
         email,
         passwordHash,
         role,
+        emailVerifiedAt: null,
         aiConsentAcceptedAt: aiConsent ? new Date() : null,
         profile: {
           create: {
@@ -78,11 +116,13 @@ export async function POST(req: Request) {
       },
     });
 
-    const verificationToken = await createVerificationOrResetToken(
-      user.id,
-      'EMAIL_VERIFY',
-      24 * 60
-    );
+    const otp = await createEmailVerificationOtp(user.id, 15);
+    const delivery = await sendEmailVerificationOtp({
+      toEmail: user.email,
+      recipientName: user.name,
+      code: otp.code,
+      ttlMinutes: 15,
+    });
 
     await createUserSession(user.id, {
       ipAddress: ip,
@@ -92,7 +132,7 @@ export async function POST(req: Request) {
     await prisma.auditLog.create({
       data: {
         actorId: user.id,
-        action: 'USER_REGISTERED',
+        action: 'USER_REGISTERED_OTP_SENT',
         targetType: 'User',
         targetId: user.id,
         ipAddress: ip,
@@ -100,14 +140,15 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json({
+      requiresEmailVerification: true,
+      emailDeliveryMode: delivery.mode,
+      previewOtpCode: delivery.previewCode,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
         role: user.role,
       },
-      // Returned in dev/local mode when no SMTP server is configured so email verification is immediately testable
-      verificationUrl: `/verify-email?token=${verificationToken}`,
     });
   } catch (err) {
     console.error('Register error:', err);

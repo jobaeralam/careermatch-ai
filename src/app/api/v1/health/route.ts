@@ -4,6 +4,7 @@ import {
   getDb,
   isUsingExternalPostgres,
 } from '@/lib/db';
+import { isEmailDeliveryConfigured } from '@/services/email-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,7 @@ export async function GET() {
   const cleanUrl = extractCleanPostgresUrl(rawDbEnv);
   const externalPg = isUsingExternalPostgres();
   const googleOAuthConfigured = Boolean((process.env.GOOGLE_CLIENT_ID || '').trim());
+  const emailDeliveryConfigured = isEmailDeliveryConfigured();
 
   const databaseUrlWarning =
     rawDbEnv && !cleanUrl
@@ -27,6 +29,7 @@ export async function GET() {
       hasDatabaseUrl: Boolean(cleanUrl),
       databaseUrlWarning,
       googleOAuthConfigured,
+      emailDeliveryConfigured,
       templateCount,
     });
   } catch (err) {

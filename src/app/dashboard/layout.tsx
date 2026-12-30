@@ -14,6 +14,10 @@ export default async function DashboardLayout({
     redirect('/login');
   }
 
+  if (!auth.user.emailVerifiedAt && auth.user.role !== 'ADMIN') {
+    redirect(`/verify-email?email=${encodeURIComponent(auth.user.email)}`);
+  }
+
   return (
     <DashboardShell user={auth.user}>
       {children}

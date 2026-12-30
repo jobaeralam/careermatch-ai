@@ -64,6 +64,7 @@ export async function createUserSession(
     email: user?.email,
     name: user?.name,
     role: user?.role || 'USER',
+    ev: Boolean(user?.emailVerifiedAt),
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
@@ -160,6 +161,7 @@ export async function getCurrentAuth(): Promise<AuthenticatedContext | null> {
             email,
             name,
             role,
+            emailVerifiedAt: payload.ev ? new Date() : null,
             aiConsentAcceptedAt: new Date(),
             profile: { create: { preferredCurrency: 'USD' } },
             subscription: {
@@ -223,6 +225,40 @@ export async function getCurrentAuth(): Promise<AuthenticatedContext | null> {
   } catch {
     return null;
   }
+}
+
+export function emailOtpTokenHash(userId: string, sixDigitCode: string): string {
+  return sha256Hex(`EMAIL_OTP:${userId}:${sixDigitCode.trim()}`);
+}
+
+export async function createEmailVerificationOtp(
+  userId: string,
+  ttlMinutes = 15
+): Promise<{ code: string; expiresAt: Date }> {
+  const prisma = await getDb();
+  // Invalidate any previous unused EMAIL_VERIFY OTP codes for this user
+  await prisma.authToken.deleteMany({
+    where: {
+      userId,
+      type: 'EMAIL_VERIFY',
+      usedAt: null,
+    },
+  });
+
+  const code = String(crypto.randomInt(100000, 1000000));
+  const tokenHash = emailOtpTokenHash(userId, code);
+  const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000);
+
+  await prisma.authToken.create({
+    data: {
+      userId,
+      tokenHash,
+      type: 'EMAIL_VERIFY',
+      expiresAt,
+    },
+  });
+
+  return { code, expiresAt };
 }
 
 export async function createVerificationOrResetToken(
