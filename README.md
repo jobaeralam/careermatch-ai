@@ -65,4 +65,4 @@
 
 ## Production Deployment
 
-See [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) for step-by-step Vercel / Docker / Managed PostgreSQL, Stripe webhook, Google OAuth, and SSLCommerz production deployment instructions.
+See [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) for step-by-step Azure Static Web Apps, Spaceship custom domain DNS, Neon Serverless PostgreSQL, 6-digit email verification SMTP/Resend, and Google OAuth production deployment instructions.

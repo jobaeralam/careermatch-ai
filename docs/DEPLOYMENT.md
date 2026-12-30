@@ -42,16 +42,13 @@
   ```
 - Every prompt wraps untrusted document text inside `<UNTRUSTED_DOCUMENT_DATA>` delimiters, validates outputs with `zod`, logs token usage & cost to `AIRequest`, and runs `validateAndSanitizeOptimizedResume` before persisting optimized resumes.
 
-## 5. Payments (Stripe International + Bangladesh Regional Gateways)
+## 5. 6-Digit Email Verification (Resend or SMTP)
 
-- **International (USD)**:
-  - Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`.
-  - Register webhook endpoint `https://your-domain.com/api/v1/billing/webhook` for `checkout.session.completed`.
-- **Bangladesh Regional (BDT)**:
-  - Set `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, and `SSLCOMMERZ_IS_LIVE="true"`.
-  - Callback verification runs server-to-server against SSLCommerz `validationserverAPI.php` before activating subscriptions.
+- Configure **Resend** (`RESEND_API_KEY` + `EMAIL_FROM`) or **Standard SMTP** (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`) in Azure Static Web Apps Environment Variables so 6-digit signup verification codes are delivered directly to user inboxes.
 
-## 6. Build & Launch
+## 6. Azure Static Web Apps Build & Launch
+
+- Hosted on **Azure Static Web Apps** (`CareermatchAI`) via GitHub Actions (`.github/workflows/azure-static-web-apps-*.yml`) with custom domain `https://careermatch.jobaeralam.com` (Spaceship CNAME) and **Neon Serverless PostgreSQL**.
 
 ```bash
 npm run build

@@ -88,7 +88,7 @@ export async function sendEmailVerificationOtp(params: {
     (process.env.EMAIL_FROM || process.env.SMTP_FROM || '').trim() ||
     'CareerMatch AI <noreply@jobaeralam.com>';
 
-  // 1. Resend HTTP API (ideal for serverless Vercel / Azure Functions)
+  // 1. Resend HTTP API (ideal for Azure Static Web Apps / serverless functions)
   const resendKey = (process.env.RESEND_API_KEY || '').trim();
   if (resendKey) {
     try {

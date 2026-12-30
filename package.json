@@ -7,7 +7,6 @@
     "dev": "next dev --port 3000",
     "prebuild": "node scripts/prepare-prisma.mjs",
     "build": "next build",
-    "vercel-build": "node scripts/prepare-prisma.mjs --migrate && next build",
     "start": "next start --port 3000",
     "lint": "next lint",
     "db:generate": "prisma generate",

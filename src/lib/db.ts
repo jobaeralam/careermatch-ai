@@ -90,7 +90,7 @@ const globalForDb = globalThis as unknown as {
 
 /**
  * Extracts a clean postgresql:// URL even if the user pasted `psql 'postgresql://...'`
- * or wrapped quotes around the string in Azure/Vercel Environment Variables.
+ * or wrapped quotes around the string in Azure Environment Variables.
  */
 export function extractCleanPostgresUrl(rawInput?: string | null): string {
   const raw = (rawInput || '').trim();
@@ -112,12 +112,10 @@ async function initializeEmbeddedPglite(): Promise<PGlite> {
   const { PGlite: PGliteClass } = await import('@electric-sql/pglite');
 
   const isCloudServerless = Boolean(
-    process.env.WEBSITE_SITE_NAME ||
-      process.env.FUNCTIONS_WORKER_RUNTIME ||
-      process.env.VERCEL
+    process.env.WEBSITE_SITE_NAME || process.env.FUNCTIONS_WORKER_RUNTIME
   );
 
-  // On serverless clouds (Vercel / Azure Functions), always use memory:// for embedded PGlite
+  // On Azure Static Web Apps / Azure Functions, always use memory:// for embedded PGlite
   // to avoid multi-worker filesystem lock collisions on /tmp across concurrent requests.
   const useMemory = process.env.EMBEDDED_PG_MEMORY === 'true' || isCloudServerless;
   let dataDir = 'memory://';

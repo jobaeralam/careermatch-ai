@@ -9,7 +9,6 @@ export function getPrivateStorageRoot(): string {
     return path.resolve(process.cwd(), customDir);
   }
   if (
-    process.env['VERCEL'] ||
     process.env['WEBSITE_SITE_NAME'] ||
     process.env['FUNCTIONS_WORKER_RUNTIME'] ||
     process.env.NODE_ENV === 'production'
